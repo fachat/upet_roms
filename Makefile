@@ -200,7 +200,7 @@ $(ROMDIR)/edit80b: $(ROMDIR)
 # Steve's modified/re-created editor ROMs
 
 cbm-edit-rom: 
-	git clone $(BASE)/cbm-edit-rom.git
+	git clone -b upet2 $(BASE)/cbm-edit-rom.git
 	cp cbm-edit-rom/edit.asm cbm-edit-rom/edit.asm.org
 
 ${EDITROMS}: %.bin: %.asm #cbm-edit-rom
@@ -224,7 +224,7 @@ $(ROMDIR)/edit80_chk.bin: $(ROMDIR)/edit80g romcheck
 upet_supermon816: 
 	git clone $(BASE)/upet_supermon816.git
 
-smon.bin: upet_supermon816/*
+smon.bin: upet_supermon816 upet_supermon816/*
 	make -C upet_supermon816
 	ln -sf upet_supermon816/tsrmon smon.bin
 
@@ -232,10 +232,10 @@ smon.bin: upet_supermon816/*
 ##########################################################################	
 # file handling for devices like I2C, serial
 
-upet-ioext: 
+upet_ioext: 
 	git clone $(BASE)/upet_ioext.git
 
-ioext-core.bin: ioext-core.a65 upet_ioext/*
+ioext-core.bin: ioext-core.a65 upet_ioext upet_ioext/*
 	xa -XCA65 -DIOEXT_FILENAME=512 -I upet_ioext -o $@ ioext-core.a65
 
 
