@@ -151,9 +151,13 @@ The follwing features are present:
 1. Shift + Left-Arrow: switch between text and graphics display.
 1. Ctrl + Left-Shift + Right-Shift + DEL: reset the PET
 
-### Extended machine language monitor
+### Machine language monitor
 
-TODO:: this will be replaced with a proper 65816 monitor
+The extended @ASS monitor has been replaced by Supermon816, a 65816 machine language monitor.
+It is loaded into its own RAM bank at boot (see the memory map below), and is patched into the 
+BASIC 4 ROMs in place of the original BASIC 4 machine language monitor.
+It can be enabled or disabled per boot option in the settings menu (MONITOR).
+See the [upet_supermon816](upet_supermon816/) subdirectory.
 
 ## Runtime Memory Map
 
@@ -272,10 +276,10 @@ With BASIC 4 there are multiple options that need to be considered:
          ...                                             +----+   +----+  $00C000
         |    |                                           |    |   |    |
         +----+ $00B000                                   |    |   |    |  Two sets of 16k pages
-        |    |         Extended @ASS monitor             |    |   |    |  mapped from bank 1
-        |    |         (start with SYS49060)             |    |   |    |
-        +----+ $00A000                                   |    |   |    |
-        |    |         free                              |    |   |    |
+        |    |         free                              |    |   |    |  mapped from bank 1
+        |    |                                           |    |   |    |
+        |    |                                           |    |   |    |
+        |    |                                           |    |   |    |
         +----+ $009000                                   |----|   |----|
         |    |         Video window (mapped from VRAM)   |    |   |    |  optional peek-through to video
         +----+ $008000                                   +----+   +----+  $008000
