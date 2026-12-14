@@ -21,6 +21,9 @@ update: $(REPOS)
 	git pull
 	for i in $(REPOS); do (cd $$i; git pull); done
 
+status: $(REPOS)
+	for i in $(REPOS); do (cd $$i; git status); done
+
 ########################################################
 
 ROMDIR=roms
