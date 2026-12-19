@@ -37,6 +37,7 @@ copy
 b1_orig
 	lda #%00010000	; 40 col, 1k vid window, no colram
 	sta VCTRL
+	sta conf_vctrl	; for the CPLD, see jmpend
 
 	lda #%10000000	; write protect $c000-$ffff
 	jmp end

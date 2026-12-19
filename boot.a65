@@ -58,9 +58,12 @@ jmpboot
 	; warm reboot init
 	sei
 
+	; check if we run on the FPGA or the CPLD Micro-PET
+	jsr detect_cpld_xs
+
 	; init control registers
-	lda #%01000000
-	sta VCTRL	; $e800 - default to 40 column, 4k video window
+	lda #%01000000	; default to 40 column, 4k video window
+	jsr set_vctrl_xs
 	lda #0
 	sta MCTRL	; $e801
 	sta BANK	; $e802
@@ -267,9 +270,9 @@ hwcheck_xl
 	sec
 	xce
 
-	; 80 col screen
-	lda #%01100010
-	sta $e800
+	; 80 col screen, 4k video window
+	lda #%01000010
+	jsr set_vctrl_xs
 
 	; 1 MHz entry
 	lda #0
@@ -280,6 +283,67 @@ hwcheck_xl
 	sta $e801
 
 	jmp $1000
+
+	; ---------------------------------------------------------
+	; set the video control register
+	; AC = value with the FPGA bit layout ($e807).
+	; On the CPLD Micro-PET the video control is at $e800 instead,
+	; so set that too (see jmpend in boot_start.a65 for the bits).
+	; On the FPGA, $e800 is the register bank select, and must stay at $ff.
+	.as
+set_vctrl_xs .(
+	sta VCTRL
+	sta conf_vctrl
+	bit conf_cpld
+	bpl fpga
+	and #%10000110
+	ora #%00010000
+	sta VCTRL_CPLD
+	lda conf_vctrl
+fpga	rts
+	.)
+
+	; ---------------------------------------------------------
+	; check if we run on the FPGA (video control at $e807) or on the
+	; CPLD Micro-PET (video control at $e800).
+	; Bit 2 of the video control register switches $8xxx between the video
+	; window (0) and Fast RAM (1). If writing bit 2 to $e807 changes what
+	; is at $8000, we are on the FPGA.
+	; Sets bit 7 of conf_cpld on the CPLD. Does not touch $e800.
+	.as
+	.xs
+detect_cpld_xs .(
+	lda #%01000000	; bit 2 = 0: video window at $8000
+	sta VCTRL
+	ldx $8000	; save the value in the video window
+	lda #$55
+	sta $8000
+	lda #%01000100	; bit 2 = 1: Fast RAM at $8000
+	sta VCTRL
+	ldy $8000	; save the value in Fast RAM
+	lda #$aa
+	sta $8000
+	lda #%01000000	; back to the video window
+	sta VCTRL
+	lda $8000	; $55 on the FPGA, $aa on the CPLD
+	pha
+	; restore in reverse order. On the CPLD both are the same location,
+	; and it ends up with the original value in X
+	lda #%01000100
+	sta VCTRL
+	sty $8000
+	lda #%01000000
+	sta VCTRL
+	stx $8000
+	pla
+	cmp #$55
+	beq fpga
+	lda #$80	; CPLD
+	.byt $2c
+fpga	lda #0
+	sta conf_cpld
+	rts
+	.)
 
 	; ---------------------------------------------------------
 

@@ -14,7 +14,8 @@ BOOT_LENGTH	=256
 ; common definitions
 
 ; default I/O
-VCTRL		=$e807
+VCTRL		=$e807	; video control on the FPGA ($e800 is the register bank select)
+VCTRL_CPLD	=$e800	; video control on the CPLD Micro-PET (different bit layout)
 MCTRL		=$e801
 BANK		=$e802
 SPEED		=$e803
@@ -81,6 +82,10 @@ opt0			=conf_bootkbd+1
 opt1			=opt0+1
 opt2			=opt1+1
 optu			=opt2+1
+	; video control: bit 7 set when running on the CPLD Micro-PET,
+	; and the last value written to VCTRL (FPGA bit layout)
+conf_cpld		=optu+1
+conf_vctrl		=conf_cpld+1
 	; 
 
 	overlay_start=boot+BOOT_LENGTH
@@ -128,6 +133,10 @@ optu			=opt2+1
 	; the menu OPT?_* bits
 	.assert opt0 = *, "address mismatch"
 	.byt 0,0,0,0
+
+	; CPLD flag and VCTRL value
+	.assert conf_cpld = *, "address mismatch"
+	.byt 0,0
 
 	; -----------------------------------------------
 	.xl
@@ -184,6 +193,18 @@ nok     inx
         ; switch back to emulation mode
 jmpend
         sta MCTRL
+
+	; on the CPLD, the video control register is $e800, with its own bit layout.
+	; Keep 80 columns (b1), the screen window (b2) and video off (b7), and
+	; duplicate the raster lines (b4) instead of interlacing.
+	; On the FPGA, $e800 stays at $ff (register bank select)
+	bit conf_cpld
+	bpl nocpld
+	lda conf_vctrl
+	and #%10000110
+	ora #%00010000
+	sta VCTRL_CPLD
+nocpld
 
         ; set X/Y registers to 8 bit ...
         sep #%00010000

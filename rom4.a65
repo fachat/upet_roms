@@ -213,6 +213,7 @@ ucol80	lda #%00101010	; 80 col, 2k vid window, no colram
 	.byt $2c
 ucol40	lda #%00001000	; 40 col, 1k vid window, no colram
 	sta VCTRL
+	sta conf_vctrl	; for the CPLD, see jmpend
 
 	lda opt0
 	and #OPT0_8296MAP
