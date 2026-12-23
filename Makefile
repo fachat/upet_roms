@@ -309,7 +309,7 @@ ${TOOLS}: % : %.c
 
 clean:
 	rm -f romtest01 romtest01a romtest02 romtest02a zero chargen_pet16 char8to16 charPet2Invers
-	rm -f chargen_pet1_16 kernal4c
+	rm -f chargen_pet1_16 kernal4c rom4
 	rm -f iplldr edit80_chk.bin edit80_grfkb_ext_chk.bin 
 	rm -f romcheck loadrom loadrom.bin boot 
 	rm -f usbcode 
