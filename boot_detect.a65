@@ -10,6 +10,7 @@ detect_xs .(
 
 	lda #0
 	sta conf_detect1
+	sta conf_detect2
 	lda #DETECT_SID_NONE
 	sta conf_detect_sid1
 	sta conf_detect_sid2
@@ -162,6 +163,11 @@ DAC_CTRL=$15
         sta SPICTRL
 	.)
 ; ---------------------
+	; I2C master, and I2C switch
+
+	jsr detect_i2c_xs
+
+; ---------------------
 	; VICCY
 
         ; set Viccy registers                                              
@@ -205,6 +211,12 @@ sl      sta VICCY
 add_detect .(
 	ora conf_detect1
 	sta conf_detect1
+	rts
+	.)
+
+&add_detect2 .(
+	ora conf_detect2
+	sta conf_detect2
 	rts
 	.)
 

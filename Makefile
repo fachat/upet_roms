@@ -117,7 +117,7 @@ char8to16: char8to16.c
 iplldr: iplldr.a65
 	xa -w -XMASM -P $@.lst -o $@ $<
 
-boot: boot.a65 boot_menu.a65 boot_kbd.a65 boot_opts.a65 boot_opts.i65 boot_rom1.a65 boot_rom2.a65 boot_usb.a65 dosromcomp.a65 boot_ser.a65
+boot: boot.a65 boot_start.a65 boot_i2c.a65 boot_detect.a65 detect.i65 boot_menu.a65 boot_kbd.a65 boot_opts.a65 boot_opts.i65 boot_rom1.a65 boot_rom2.a65 boot_usb.a65 dosromcomp.a65 boot_ser.a65
 	xa -w -XCA65 -XMASM -Iupet_ioext -Iusb65/platforms/upet -k -P $@.lst -o $@ $<
 
 rom4: rom4.a65 patch4.a65

@@ -1,0 +1,147 @@
+
+; detect the I2C master (PCA9665) at $e80c-$e80f, and set the I2C switch
+; (TCA9548A at I2C address $70), if there is one, to the internal I2C bus.
+; Without the switch, there is only a single I2C bus, and nothing to set.
+;
+; Called from detect_xs, i.e. with interrupts disabled and at 1 MHz.
+; All loops are limited, so missing or blocked hardware does not stop the boot.
+; The I2C master is left disabled, as after a reset.
+
+I2C		=$e80c
+I2C_STATUS	=0	; read only
+I2C_INDPTR	=0	; write only
+I2C_DATA	=1
+I2C_INDIRECT	=2
+I2C_CTRL	=3
+
+	; indirect registers
+I2C_I_COUNT	=0
+I2C_I_RESET	=5
+
+I2C_C_ENSIO	=%01000000
+I2C_C_STA	=%00100000
+I2C_C_STO	=%00010000
+I2C_C_SI	=%00001000
+
+I2CSW_ADDR	=$70	; I2C address of the switch
+I2CSW_INTERNAL	=%00000001	; bus 0: keyboard / internal
+
+	.as
+	.xs
+detect_i2c_xs .(
+	; not on the CPLD Micro-PET
+	bit conf_cpld
+	bmi exit
+
+	; the byte count register must keep two different values. In between,
+	; write another value to another register, in case an open data bus just
+	; keeps the last value.
+	; Older versions of the emulator show the SPI interface at $e80c-$e80f
+	; again. There, this only writes 0 (no device) to the SPI control register.
+	lda #$54
+	jsr testreg
+	bne nodev
+	lda #$aa
+	jsr testreg
+	bne nodev
+
+	; disconnect all busses, in case one is blocked (after a warm start):
+	; reset the switch with a write of 1 to bit 4 of the video control register
+	; (ends by itself; no function without a switch)
+	lda conf_vctrl
+	ora #%00010000
+	sta VCTRL
+
+	; software reset of the I2C master
+	lda #I2C_I_RESET
+	sta I2C+I2C_INDPTR
+	lda #$a5
+	sta I2C+I2C_INDIRECT
+	lda #$5a
+	sta I2C+I2C_INDIRECT
+	jsr delay
+
+	lda #DETECT2_I2C
+	jsr add_detect2
+
+	; enable the I2C master, needs 550us to start
+	lda #I2C_C_ENSIO
+	sta I2C+I2C_CTRL
+	jsr delay
+
+	lda #I2C_C_ENSIO+I2C_C_STA
+	ldx #$08		; START sent
+	jsr command
+	bne done
+
+	lda #I2CSW_ADDR*2	; address + write
+	ldx #$18		; address sent, ACK received
+	jsr sendbyte
+	bne stop		; no switch
+
+	lda #I2CSW_INTERNAL
+	ldx #$28		; data sent, ACK received
+	jsr sendbyte
+	bne stop
+
+	lda #DETECT2_I2CSWITCH
+	jsr add_detect2
+
+	; the switch connects the bus with the STOP condition
+stop	lda #I2C_C_ENSIO+I2C_C_STO
+	sta I2C+I2C_CTRL
+	jsr delay
+
+	; disable the I2C master, releases the bus and the interrupt line
+done	lda #0
+	sta I2C+I2C_CTRL
+exit	rts
+
+nodev	lda #SPIOFF		; see above
+	sta SPICTRL
+	rts
+
+	; ---------------------
+	; write AC to the byte count register, compare
+	; out: Z=1 if ok
+testreg	.(
+	ldx #I2C_I_COUNT
+	stx I2C+I2C_INDPTR
+	sta I2C+I2C_INDIRECT
+	stx I2C+I2C_INDPTR
+	cmp I2C+I2C_INDIRECT
+	rts
+	.)
+
+	; ---------------------
+	; send byte in AC, or write AC to the control register, then wait for the
+	; end of the operation (max. about 4 ms)
+	; in: XR = expected status
+	; out: Z=1 if ok
+sendbyte
+	sta I2C+I2C_DATA
+	lda #I2C_C_ENSIO
+command	.(
+	sta I2C+I2C_CTRL
+	ldy #0
+wait	lda I2C+I2C_CTRL
+	and #I2C_C_SI
+	bne ok
+	pha			; just takes time
+	pla
+	dey
+	bne wait
+	; on timeout, the status does not match either
+ok	cpx I2C+I2C_STATUS
+	rts
+	.)
+
+	; ---------------------
+	; wait 1.3 ms at 1 MHz
+delay	.(
+	ldy #0
+wait	dey
+	bne wait
+	rts
+	.)
+	.)

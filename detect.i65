@@ -11,6 +11,8 @@ DETECT1_PIA2		=4	; PIA2 at $e810
 DETECT1_VICCY2		=2	; VICCY II at $e880 (vs. CPLD VICCY I)
 DETECT1_DAC		=1	; DAC audio
 
+DETECT2_I2C		=128	; I2C master (PCA9665) at $e80c
+DETECT2_I2CSWITCH	=64	; I2C switch (TCA9548A), set to the internal bus
 ;DETECT2_DAC		=4	; reserved for alternative variants
 ;DETECT2_USB		=2	; reserved for alternative variants
 

@@ -86,6 +86,8 @@ optu			=opt2+1
 	; and the last value written to VCTRL (FPGA bit layout)
 conf_cpld		=optu+1
 conf_vctrl		=conf_cpld+1
+	; more hardware DETECT2_* bits
+conf_detect2		=conf_vctrl+1
 	; 
 
 	overlay_start=boot+BOOT_LENGTH
@@ -137,6 +139,10 @@ conf_vctrl		=conf_cpld+1
 	; CPLD flag and VCTRL value
 	.assert conf_cpld = *, "address mismatch"
 	.byt 0,0
+
+	; the DETECT2_* bits
+	.assert conf_detect2 = *, "address mismatch"
+	.byt 0
 
 	; -----------------------------------------------
 	.xl

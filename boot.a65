@@ -349,6 +349,7 @@ fpga	lda #0
 
 
 #include "boot_detect.a65"
+#include "boot_i2c.a65"
 #include "boot_menu.a65"
 #include "boot_kbd.a65"
 #include "boot_opts.a65"
