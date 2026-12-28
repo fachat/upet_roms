@@ -2,6 +2,7 @@
 ; detect the I2C master (PCA9665) at $e80c-$e80f, and set the I2C switch
 ; (TCA9548A at I2C address $70), if there is one, to the internal I2C bus.
 ; Without the switch, there is only a single I2C bus, and nothing to set.
+; Also switches to HDMI mode when there is a monitor on the HDMI connector.
 ;
 ; Called from detect_xs, i.e. with interrupts disabled and at 1 MHz.
 ; All loops are limited, so missing or blocked hardware does not stop the boot.
@@ -45,11 +46,21 @@ detect_i2c_xs .(
 	jsr testreg
 	bne nodev
 
+	; switch to HDMI mode when a monitor is connected (hot plug detect; always
+	; 0 on boards without it). Written to VCTRL below. Without a monitor the
+	; mode is not changed, so it can also be set by hand.
+	lda VCTRL
+	and #VCTRL_HPD
+	beq nohpd
+	lda conf_vctrl
+	ora #VCTRL_HDMI
+	sta conf_vctrl
+nohpd
 	; disconnect all busses, in case one is blocked (after a warm start):
 	; reset the switch with a write of 1 to bit 4 of the video control register
 	; (ends by itself; no function without a switch)
 	lda conf_vctrl
-	ora #%00010000
+	ora #VCTRL_HPD
 	sta VCTRL
 
 	; software reset of the I2C master

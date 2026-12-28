@@ -286,12 +286,16 @@ hwcheck_xl
 
 	; ---------------------------------------------------------
 	; set the video control register
-	; AC = value with the FPGA bit layout ($e807).
+	; AC = value with the FPGA bit layout ($e807). The HDMI mode (bit 0) is
+	; not taken from AC, but kept as it is in conf_vctrl.
 	; On the CPLD Micro-PET the video control is at $e800 instead,
 	; so set that too (see jmpend in boot_start.a65 for the bits).
 	; On the FPGA, $e800 is the register bank select, and must stay at $ff.
 	.as
 set_vctrl_xs .(
+	eor conf_vctrl
+	and #$ff-VCTRL_HDMI
+	eor conf_vctrl
 	sta VCTRL
 	sta conf_vctrl
 	bit conf_cpld
@@ -310,35 +314,43 @@ fpga	rts
 	; window (0) and Fast RAM (1). If writing bit 2 to $e807 changes what
 	; is at $8000, we are on the FPGA.
 	; Sets bit 7 of conf_cpld on the CPLD. Does not touch $e800.
+	; Keeps the HDMI mode (after a warm start), also in conf_vctrl.
 	.as
 	.xs
 detect_cpld_xs .(
-	lda #%01000000	; bit 2 = 0: video window at $8000
+	lda VCTRL
+	and #VCTRL_HDMI
+	ora #%01000000	; bit 2 = 0: video window at $8000
+	sta conf_vctrl
 	sta VCTRL
 	ldx $8000	; save the value in the video window
 	lda #$55
 	sta $8000
-	lda #%01000100	; bit 2 = 1: Fast RAM at $8000
+	lda conf_vctrl
+	ora #%00000100	; bit 2 = 1: Fast RAM at $8000
 	sta VCTRL
 	ldy $8000	; save the value in Fast RAM
 	lda #$aa
 	sta $8000
-	lda #%01000000	; back to the video window
+	lda conf_vctrl	; back to the video window
 	sta VCTRL
 	lda $8000	; $55 on the FPGA, $aa on the CPLD
 	pha
 	; restore in reverse order. On the CPLD both are the same location,
 	; and it ends up with the original value in X
-	lda #%01000100
+	lda conf_vctrl
+	ora #%00000100
 	sta VCTRL
 	sty $8000
-	lda #%01000000
+	lda conf_vctrl
 	sta VCTRL
 	stx $8000
 	pla
 	cmp #$55
 	beq fpga
-	lda #$80	; CPLD
+	lda #0		; CPLD: there is no HDMI mode
+	sta conf_vctrl
+	lda #$80
 	.byt $2c
 fpga	lda #0
 	sta conf_cpld

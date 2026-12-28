@@ -17,6 +17,9 @@ setup_basic2_xl	.(
 	lda #%01000000	; 40 col, 4k vid window, colram
 	.byt $2c
 orig	lda #%00001000	; 40 col, 1k vid window, no colram
+	eor conf_vctrl	; keep the HDMI mode bit
+	and #$ff-VCTRL_HDMI
+	eor conf_vctrl
 	sta VCTRL
 	sta conf_vctrl	; for the CPLD, see jmpend
 

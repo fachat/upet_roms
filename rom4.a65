@@ -212,6 +212,9 @@ pcol40	lda #%01000000	; 40 col, 4k vid window, colram
 ucol80	lda #%00101010	; 80 col, 2k vid window, no colram
 	.byt $2c
 ucol40	lda #%00001000	; 40 col, 1k vid window, no colram
+	eor conf_vctrl	; keep the HDMI mode bit
+	and #$ff-VCTRL_HDMI
+	eor conf_vctrl
 	sta VCTRL
 	sta conf_vctrl	; for the CPLD, see jmpend
 

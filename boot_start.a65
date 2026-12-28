@@ -16,6 +16,8 @@ BOOT_LENGTH	=256
 ; default I/O
 VCTRL		=$e807	; video control on the FPGA ($e800 is the register bank select)
 VCTRL_CPLD	=$e800	; video control on the CPLD Micro-PET (different bit layout)
+VCTRL_HDMI	=%00000001	; VCTRL bit 0: HDMI mode. Keep it when changing other bits
+VCTRL_HPD	=%00010000	; VCTRL bit 4: read: HDMI hot plug detect, write 1: reset I2C switch
 MCTRL		=$e801
 BANK		=$e802
 SPEED		=$e803
