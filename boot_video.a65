@@ -1,0 +1,200 @@
+
+; Video mode, and the status line in the boot menu and the settings screen, that
+; shows the video mode on the left, and the date and time of the RTC on the right.
+;
+; The video mode is a number from 0 to 7. It is only stored in the hardware:
+;	bit 0: 0= 50Hz, 1= 60Hz		(VICCY r8, bit 6)
+;	bit 1: 1= TV timing		(VICCY r8, bit 5)
+;	bit 2: 0= VGA, 1= HDMI output	(VCTRL bit 0, see also conf_vctrl)
+; The ROMs that are started later do not change these bits.
+;
+; The CPLD Micro-PET only has a single mode.
+
+VMODE_60HZ	=%00000001
+VMODE_TV	=%00000010
+VMODE_HDMI	=%00000100
+VMODE_MASK	=%00000111
+
+STATLINE	=$8000+23*40	; status line, for both the boot menu and the settings screen
+
+STATCOLS	=40
+STATDATE	=STATCOLS-19	; position of the date
+STATTIME	=STATCOLS-8	; position of the time
+
+	; zeropage pointer
+statptr	=4		; start of the status line. "pos" in boot_opts.a65 is at 2
+
+	.as
+	.xs
+	; ----------------------------
+	; out: AC= video mode
+&get_video_xs .(
+	bit conf_cpld
+	bmi cpld
+	lda #VCCY_MODE
+	sta VICCY
+	lda conf_vctrl
+	lsr			; HDMI mode
+	lda VICCY+1
+	and #VCCY_MODE_60HZ+VCCY_MODE_TV
+	.assert VCCY_MODE_60HZ == 64, "bit shift"
+	.assert VCCY_MODE_TV == 32, "bit shift"
+	ror			; b7= HDMI, b5= 60Hz, b4= TV
+	ldx #0
+	asl
+	bcc novga
+	ldx #VMODE_HDMI
+novga	asl
+	asl			; 60Hz
+	bcc no60
+	inx
+no60	asl			; TV
+	txa
+	bcc notv
+	ora #VMODE_TV
+notv	rts
+cpld	lda #VMODE_60HZ
+	rts
+	.)
+
+	; ----------------------------
+	; in: AC= video mode
+&set_video_xs .(
+	bit conf_cpld
+	bmi xit
+	tay
+	ldx #0
+	lsr
+	bcc no60
+	ldx #VCCY_MODE_60HZ
+no60	lsr
+	txa
+	bcc notv
+	ora #VCCY_MODE_TV
+notv	pha
+
+	; bits 4-7 of the mode register cannot be changed in compatibility mode
+	ldx #VCCY_CTRL
+	stx VICCY
+	lda VICCY+1
+	pha
+	and #$ff-VCCY_CTRL_COMPAT
+	sta VICCY+1
+	ldx #VCCY_MODE
+	stx VICCY
+	lda VICCY+1
+	and #$ff-VCCY_MODE_60HZ-VCCY_MODE_TV
+	ora 2,s
+	sta VICCY+1
+	ldx #VCCY_CTRL
+	stx VICCY
+	pla
+	sta VICCY+1
+	pla
+
+	; keep the other bits
+	tya
+	lsr
+	lsr
+	.assert VMODE_HDMI == 4, "bit shift"
+	.assert VCTRL_HDMI == 1, "bit shift"
+	eor conf_vctrl
+	and #VCTRL_HDMI
+	eor conf_vctrl
+	sta conf_vctrl
+	sta VCTRL
+xit	rts
+	.)
+
+	; ----------------------------
+	; wait for a key, and update the status line in the meantime
+	; out: AC= key
+&wait_key_xs .(
+	lda #0
+	sta opt
+update	jsr show_status
+	; about 3-4 times per second
+loop	lda BOOT_VCOUNT
+	and #%11110000
+	cmp vcount
+	beq noupd
+	sta vcount
+	bra update
+noupd	lda opt
+	beq loop
+	rts
+
+vcount	.byt 0
+	.)
+
+show_status .(
+	lda #<STATLINE
+	sta statptr
+	lda #>STATLINE
+	sta statptr+1
+
+	; video mode
+	jsr get_video_xs
+	ldy #0
+	pha
+	lsr
+	ldx #m50-msgs
+	bcc p1
+	ldx #m60-msgs
+p1	jsr putmsg
+	pla
+	pha
+	and #VMODE_TV
+	php
+	ldx #mtv-msgs
+	jsr putmsg
+	ldx #moff-msgs
+	plp
+	beq p2
+	ldx #mon-msgs
+p2	jsr putmsg
+	pla
+	and #VMODE_HDMI
+	beq p3
+	ldx #mhdmi-msgs
+	.byt $2c
+p3	ldx #mvga-msgs
+	jsr putmsg
+	ldx #mfill-msgs		; overwrite the end of a longer text
+	jsr putmsg
+
+	; date and time
+	jsr rtc_read_xs
+	ldy #STATDATE
+	jsr rtc_checkdate_xs
+	bcs nodate
+	jsr rtc_putdate_xs
+	iny			; space
+	jmp rtc_puttime_xs
+nodate	ldx #mnone-msgs
+	; jmp putmsg		; fallthrough
+
+	; print text at msgs+XR to position YR of the status line
+putmsg	lda msgs,x
+	beq done
+	cmp #64			; to PET screencode
+	bcc p4
+	and #$bf
+p4	sta (statptr),y
+	iny
+	inx
+	bne putmsg
+done	rts
+
+msgs
+m50	.asc "50HZ, ",0
+m60	.asc "60HZ, ",0
+mtv	.asc "TV ",0
+mon	.asc "ON, ",0
+moff	.asc "OFF, ",0
+mvga	.asc "VGA",0
+mhdmi	.asc "HDMI",0
+mfill	.asc "  ",0
+mnone	.asc "--.--.---- --:--:--",0
+	.)
+

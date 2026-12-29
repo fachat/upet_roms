@@ -30,6 +30,9 @@
 ;	bits 7+6: speed indicator
 ;	bits 5+4: default screen col
 ;	bits 1+0: unit for SD Card -8
+;
+; The video mode is stored behind the checksum, with its own check value. So the
+; settings from older ROM versions are still valid, and vice versa.
 
 ; device 5 on SPI bus, mode 0, slow clock
 SPI_SEL_EEPROM	=5+8	
@@ -125,12 +128,8 @@ sm2     tya
 	; display the current options values
 	jsr set_opts_xs
 
-doloop	lda #0
-	sta opt
-
-	; wait for keyboard input (from interrupt)
-chkloop	lda opt
-	beq chkloop
+doloop	; wait for keyboard input (from interrupt)
+	jsr wait_key_xs
 
 	; handle keyboard interrupt
 	jsr do_opt_xs
@@ -190,13 +189,26 @@ load_from_eeprom_xs .(
 ;sta $8028,y
 
 	iny
-	cpy #opts_vals_end-opts_vals	; 3 sets of 12 bytes of options, +1 byte checksum
+	cpy #opts_vals_end-opts_vals	; 3 sets of 12 bytes of options, +1 byte checksum, +2 bytes video mode
 	bcc @1
 
 :	bit SPICTRL:bmi :-
 	lda #SPI_SEL_NONE
 	sta SPICTRL	; deselect
 
+	; set the video mode, if there is one stored
+	lda video_mode
+	eor #$ff
+	cmp video_chk
+	bne novideo
+	; always use HDMI when a monitor is detected there
+	lda VCTRL
+	and #VCTRL_HPD
+	beq nohpd
+	lda #VMODE_HDMI
+nohpd	ora video_mode
+	jsr set_video_xs
+novideo
 	jsr do_checksum_xs
 	cmp checksum
 	bne mismatch
@@ -211,6 +223,11 @@ mismatch
 	.)
 
 save_to_eeprom_xs .(
+
+	jsr get_video_xs
+	sta video_mode
+	eor #$ff
+	sta video_chk
 
 	jsr do_checksum_xs
 	sta checksum
@@ -246,7 +263,7 @@ byteloop
 	sta SPIDATA
 	inx
 
-	cpx #opts_vals_end - opts_vals	; 3*12+1
+	cpx #opts_vals_end - opts_vals	; 3*12+1+2
 	bcs done
 
 	txa
@@ -347,7 +364,6 @@ endt
 	rts
 
 text	.asc "           MICRO-/ULTI-PET              "
-	.asc "              OPTIONS                   "
 	.asc "                                        "
 	.asc "CRSR,SPC, E",		\
 		"X"+128,		\
@@ -358,6 +374,11 @@ text	.asc "           MICRO-/ULTI-PET              "
 		"OAD,",			\
 		"S"+128,		\
 		"AVE FROM EE"
+	.asc "(SHIFT)-",		\
+		"V"+128,		\
+		"IDEO MODE, SET ",	\
+		"C"+128,		\
+		"LOCK           "
 	.asc "                                        "
 	.asc "            <--NORMAL---> <--SHIFTED--> "
 	.asc "             1 2 4 6 8 X   1 2 4 6 8 X  "
@@ -632,8 +653,10 @@ found	tya
 
 cmds	.byt TC_CRGT, TC_CLFT, TC_CUP, TC_CDWN
 	.byt " ", "x", "s", "l", "r"
+	.byt "v", "V", "V"+128, "c"	; shift-v is V+128 on USB keyboards
 cmda	.word right, left, up, down
 	.word action, out, save, load, reset
+	.word nxvideo, pvvideo, pvvideo, clock
 
 	; --------------------------
 	; eeprom actions
@@ -648,6 +671,29 @@ save	jsr save_to_eeprom_xs
 
 reset	jsr load_from_rom_xs
 	bra l1
+
+	; --------------------------
+	; cycle through the video modes
+nxvideo	jsr get_video_xs
+	inc
+	bra video
+pvvideo	jsr get_video_xs
+	dec
+video	and #VMODE_MASK
+	jsr set_video_xs
+	bra endo
+
+	; --------------------------
+	; set the clock, and restore the screen
+clock	jsr set_clock_xs
+	rep #%00010000
+	.xl
+	jsr opttext_xl
+	sep #%00010000
+	.xs
+	jsr set_opts_xs
+	clc
+	rts
 
 	; --------------------------
 	; handle cursor actions
@@ -1001,6 +1047,10 @@ opts_vals2
 unit_vals
 	.dsb 12
 checksum
+	.byt 0
+video_mode
+	.byt 0
+video_chk		; = video_mode eor $ff
 	.byt 0
 opts_vals_end
 

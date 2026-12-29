@@ -13,6 +13,7 @@ RUNADDR	=$9000
 #include "boot_start.a65"
 
 #include "hwdefs.i65"
+#include "viccy.i65"
 #include "detect.i65"
 #include "flash.i65"
 
@@ -369,6 +370,8 @@ fpga	lda #0
 #include "boot_ser.a65"
 #include "boot_mon.a65"
 #include "boot_irq.a65"
+#include "boot_video.a65"
+#include "boot_rtc.a65"
 #include "boot_sdcard.a65"
 #include "boot_fiec.a65"
 

@@ -465,6 +465,9 @@ no_map
 	jsr dos_init
 	lda #BASBANK
 	sta BANK
+	; no DOS device active. Is random at power-up otherwise
+	lda #0
+	sta flags
 	plp
 	rts
 	.)

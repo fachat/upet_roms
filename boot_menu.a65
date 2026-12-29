@@ -7,11 +7,7 @@
 	sep #%00010000
 	.xs
 
-	lda #0
-	sta opt
-
-chkloop	lda opt
-	beq chkloop
+	jsr wait_key_xs
 
 	rep #%00010000
 	.xl
@@ -98,8 +94,6 @@ text	.asc "           MICRO-/ULTI-PET              "
 	.asc "                                        "
 	.asc "USE LEFT-SHIFT FOR ALTERNATE SETTINGS   "
 	.asc "USE ", "S"+128, " FOR SETTINGS, ","H"+128, " FOR DEBUG         "
-	.asc "                                        "
-	.asc "EXPERIMENTAL USB KBD SUPPORT ON BASIC4  "
 	.asc "                                        "
 	.asc "EDIT ROMS: SJGRAY   USB: A.FACHAT       "
 	.asc "SD/FAT32: MIST64, ZEROBYTEORG"
