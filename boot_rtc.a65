@@ -1,0 +1,568 @@
+
+; Real time clock (MCP795xx) on the SPI bus. It is the same chip that has
+; the EEPROM with the settings, see boot_opts.a65
+
+RTC_READ	=%00010011
+RTC_WRITE	=%00010010
+
+	; registers. All values are BCD
+RTC_CSEC	=0
+RTC_SEC		=1	; bit 7: start the oscillator
+RTC_MIN		=2
+RTC_HOUR	=3	; bit 7: trim sign, bit 6: 12h mode, bit 5: PM in 12h mode
+RTC_WDAY	=4	; bits 0-2: day of the week, bit 3: battery backup enable, bit 5: oscillator is running
+RTC_DAY		=5
+RTC_MONTH	=6	; bit 5: leap year (read only)
+RTC_YEAR	=7
+RTC_CTRL	=8
+RTC_NUM		=9
+
+RTC_ST		=%10000000
+RTC_12H		=%01000000
+RTC_PM		=%00100000
+RTC_VBATEN	=%00001000
+RTC_OSCRUN	=%00100000
+
+	; device 5, mode 0, slow clock
+SPI_SEL_RTC	=5+8
+
+	.as
+	.xs
+	; ----------------------------
+	; transfer registers YR to XR-1 from/to rtcregs.
+	; Interrupts are disabled, as the USB driver uses the SPI bus as well
+rtc_read_xs
+	ldy #0
+	ldx #RTC_NUM
+	lda #RTC_READ
+rtc_xfer .(
+	php
+	sei
+	stx last
+	pha
+wait	bit SPICTRL
+	bmi wait
+	lda #SPIOFF
+	sta SPICTRL
+	lda #SPI_SEL_RTC
+	sta SPICTRL
+	pla
+	pha
+	jsr byte
+	tya
+	jsr byte
+	pla
+	lsr			; c= read
+loop	lda rtcregs,y
+	jsr byte
+	bcc nord
+	sta rtcregs,y
+nord	iny
+	tya			; keep c
+	eor last
+	bne loop
+	lda #SPIOFF
+	sta SPICTRL
+	plp
+	rts
+
+byte	sta SPIDATA
+	nop
+w2	bit SPICTRL
+	bmi w2
+	lda SPIPEEK
+	rts
+
+last	.byt 0
+	.)
+
+	; ----------------------------
+	; check if the date can be displayed
+	; out: C=1 if not
+rtc_checkdate_xs .(
+	lda rtcregs+RTC_MONTH
+	and #%00011111
+	beq bad
+	cmp #$13
+	bcs bad
+	lda rtcregs+RTC_DAY
+	beq bad
+	cmp #$32
+	bcs bad
+	rts
+bad	sec
+	rts
+	.)
+
+	; ----------------------------
+	; print date resp. time at (statptr),YR
+rtc_putdate_xs .(
+	lda rtcregs+RTC_DAY
+	jsr putbcd
+	lda #"."
+	jsr putc
+	lda rtcregs+RTC_MONTH
+	and #%00011111
+	jsr putbcd
+	lda #"."
+	jsr putc
+	lda #$20
+	jsr putbcd
+	lda rtcregs+RTC_YEAR
+	jmp putbcd
+	.)
+
+rtc_puttime_xs .(
+	jsr rtc_hour24
+	jsr putbcd
+	lda #":"
+	jsr putc
+	lda rtcregs+RTC_MIN
+	and #$7f
+	jsr putbcd
+	lda #":"
+	jsr putc
+	lda rtcregs+RTC_SEC
+	and #$7f
+	jmp putbcd
+	.)
+
+putbcd	pha
+	lsr
+	lsr
+	lsr
+	lsr
+	jsr putdig
+	pla
+	and #$0f
+putdig	ora #$30
+putc	sta (statptr),y
+	iny
+	rts
+
+	; ----------------------------
+	; out: AC= hour in 24h format
+rtc_hour24 .(
+	lda rtcregs+RTC_HOUR
+	bit rtcregs+RTC_HOUR
+	bvs h12
+	and #%00111111
+	rts
+h12	and #%00011111
+	cmp #$12		; 12 AM is 0h, 12 PM is 12h
+	bne no12
+	lda #0
+no12	pha
+	lda rtcregs+RTC_HOUR
+	and #RTC_PM
+	cmp #RTC_PM
+	pla
+	bcc am
+	sed
+	adc #$12-1
+	cld
+am	rts
+	.)
+
+	; ----------------------------
+	; Overlay to set the clock. Nothing is changed unless date and time have been
+	; confirmed. What has not been modified is not written to the chip, so just
+	; accepting the time does not set the clock back.
+	; The screen must be restored by the caller.
+
+CLKWIDTH =30
+CLKHEIGHT=8
+CLKPOS	=$8000+9*40+5
+CLKDATE	=CLKPOS+3*40+8
+CLKTIME	=CLKPOS+4*40+8
+
+ptr	=2		; zeropage pointer, same as "pos" in boot_opts.a65
+
+&set_clock_xs .(
+	; draw the box
+	lda #<CLKPOS
+	sta statptr
+	lda #>CLKPOS
+	sta statptr+1
+	ldx #0
+row	ldy #0
+col	lda box,x
+	cmp #64
+	bcc nocvt
+	cmp #128
+	bcs frame
+	and #$bf
+frame	and #$7f
+nocvt	sta (statptr),y
+	inx
+	iny
+	cpy #CLKWIDTH
+	bcc col
+	lda statptr
+	clc
+	adc #40
+	sta statptr
+	bcc nohi
+	inc statptr+1
+nohi	cpx #CLKWIDTH*CLKHEIGHT
+	bne row
+
+	; date
+	jsr rtc_read_xs
+	jsr rtc_checkdate_xs
+	bcc dateok
+	lda #1			; not set yet, use 01.01.2000
+	sta rtcregs+RTC_DAY
+	sta rtcregs+RTC_MONTH
+	stz rtcregs+RTC_YEAR
+dateok	lda #<CLKDATE
+	ldx #>CLKDATE
+	jsr setptr
+	jsr rtc_putdate_xs
+	stz changed
+redate	lda #<CLKDATE
+	ldx #>CLKDATE
+	ldy #10
+	jsr edit
+	bcs exit
+	jsr parsedate
+	bcs redate
+	lda changed
+	sta datechg
+
+	; time
+	; does not overwrite the new date
+	jsr rtc_read_xs
+	lda #<CLKTIME
+	ldx #>CLKTIME
+	jsr setptr
+	jsr rtc_hour24
+	cmp #$24
+	bcs badtime
+	lda rtcregs+RTC_MIN
+	and #$7f
+	cmp #$60
+	bcs badtime
+	lda rtcregs+RTC_SEC
+	and #$7f
+	cmp #$60
+	bcc timeok
+badtime	stz rtcregs+RTC_HOUR
+	stz rtcregs+RTC_MIN
+	stz rtcregs+RTC_SEC
+timeok	jsr rtc_puttime_xs
+	stz changed
+retime	lda #<CLKTIME
+	ldx #>CLKTIME
+	ldy #8
+	jsr edit
+	bcs exit
+	jsr parsetime
+	bcs retime
+
+	jsr writedate
+	jmp writetime
+exit	rts
+
+setptr	sta statptr
+	stx statptr+1
+	ldy #0
+	rts
+
+	; ---------------------
+	; edit a field with digits, that has separators at positions 2 and 5
+	; in: AC/XR= address, YR= length
+	; out: C=1 cancel
+edit	.(
+	sta ptr
+	stx ptr+1
+	sty len
+	ldy #0
+loop	sty idx
+	jsr cursor
+	jsr wait_key_xs
+	pha
+	jsr cursor
+	pla
+
+	ldx #keya-keys-1
+l0	cmp keys,x
+	beq found
+	dex
+	bpl l0
+
+	cmp #"0"
+	bcc loop1
+	cmp #"9"+1
+	bcs loop1
+	cmp (ptr),y
+	beq right
+	sta (ptr),y
+	sta changed
+right	iny
+	cpy len
+	bcc skipr
+	dey			; stay at the end
+	bra loop
+skipr	jsr issep
+	bne loop
+	iny
+loop1	bra loop
+
+left	tya
+	beq loop
+	dey
+	jsr issep
+	bne loop
+	dey
+	bra loop
+
+ok	clc
+	rts
+
+found	lda keya,x
+	beq right
+	bmi left
+	lsr
+	bcs ok
+	sec			; cancel
+	rts
+
+	; 0= right, $80= left, 1= ok, 2= cancel
+keys	.byt TC_CRGT, " ", TC_CLFT, TC_BS, $14, TC_CR, "x", 3, TC_ESC
+keya	.byt 0, 0, $80, $80, $80, 1, 2, 2, 2
+
+issep	cpy #2
+	beq is
+	cpy #5
+is	rts
+
+	; invert cursor position
+	; out: YR= position
+cursor	ldy idx
+	lda (ptr),y
+	eor #$80
+	sta (ptr),y
+	rts
+	.)
+
+	; ---------------------
+	; get two digits at YR as BCD
+get2	lda (ptr),y
+	asl
+	asl
+	asl
+	asl
+	sta tmp
+	iny
+	lda (ptr),y
+	and #$0f
+	ora tmp
+	rts
+
+	; out: C=1 invalid, else new values in newday, newmonth, newyear
+parsedate .(
+	ldy #6
+	jsr get2
+	cmp #$20
+	bne bad
+	iny
+	jsr get2
+	sta newyear
+	ldy #3
+	jsr get2
+	sta newmonth
+	beq bad
+	cmp #$13
+	bcs bad
+	jsr bcd2bin
+	tax
+	ldy #0
+	jsr get2
+	sta newday
+	beq bad
+	cmp days-1,x
+	bcc ok
+	beq ok
+	cpx #2			; 29.2.
+	bne bad
+	cmp #$29
+	bne bad
+	lda newyear
+	jsr bcd2bin
+	and #3
+	beq ok
+bad	sec
+	rts
+ok	clc
+	rts
+
+days	.byt $31,$28,$31,$30,$31,$30,$31,$31,$30,$31,$30,$31
+	.)
+
+	; out: C=1 invalid, else new values in newhour, newmin, newsec
+parsetime .(
+	ldy #0
+	jsr get2
+	sta newhour
+	cmp #$24
+	bcs bad
+	ldy #3
+	jsr get2
+	sta newmin
+	cmp #$60
+	bcs bad
+	ldy #6
+	jsr get2
+	sta newsec
+	cmp #$60
+bad	rts
+	.)
+
+bcd2bin .(
+	pha
+	and #$f0
+	lsr			; * 8
+	sta tmp
+	lsr
+	lsr			; * 2
+	adc tmp			; c=0
+	sta tmp
+	pla
+	and #$0f
+	adc tmp
+	rts
+	.)
+
+	; ---------------------
+	; also written when the battery backup is not enabled
+writedate .(
+	lda rtcregs+RTC_WDAY
+	and #RTC_VBATEN
+	beq do
+	lda datechg
+	beq xit
+do	lda newday
+	sta rtcregs+RTC_DAY
+	lda newmonth
+	sta rtcregs+RTC_MONTH
+	lda newyear
+	sta rtcregs+RTC_YEAR
+
+	; day of the week, 1= sunday
+	; w= (n + n/4 + table(month) + day) mod 7, n= year (-1 for Jan/Feb) + 28
+	jsr bcd2bin
+	pha
+	lda newmonth
+	jsr bcd2bin
+	tax
+	pla
+	clc
+	adc #28
+	cpx #3
+	bcs nojf
+	dec
+nojf	sta sum
+	lsr
+	lsr
+	clc
+	adc sum
+	adc wdays-1,x
+	sta sum
+	lda newday
+	jsr bcd2bin
+	clc
+	adc sum
+	sec
+mod	sbc #7
+	bcs mod
+	adc #7+1
+	ora #RTC_VBATEN
+	sta rtcregs+RTC_WDAY
+	ldy #RTC_WDAY
+	ldx #RTC_YEAR+1
+&wrregs	lda #RTC_WRITE
+	jmp rtc_xfer
+xit	rts
+
+wdays	.byt 0,3,2,5,0,3,5,1,4,6,2,4
+	.)
+
+	; ---------------------
+	; also written when the clock is stopped
+writetime .(
+	lda rtcregs+RTC_SEC
+	bmi running
+	; crystal oscillator, no alarms, 1 Hz output
+	lda #%01000000
+	sta rtcregs+RTC_CTRL
+	ldy #RTC_CTRL
+	ldx #RTC_CTRL+1
+	jsr wrregs
+	bra do
+running	lda changed
+	beq xit
+do	; stop the clock, and wait until it has stopped
+	lda rtcregs+RTC_SEC
+	and #$ff-RTC_ST
+	jsr writesec
+	lda #0
+	sta tmp
+wait	jsr rtc_read_xs
+	lda rtcregs+RTC_WDAY
+	and #RTC_OSCRUN
+	beq stopped
+	dec tmp
+	bne wait
+stopped
+	stz rtcregs+RTC_CSEC
+	lda newsec
+	sta rtcregs+RTC_SEC
+	lda newmin
+	sta rtcregs+RTC_MIN
+	lda rtcregs+RTC_HOUR
+	and #%10000000		; keep trim sign, 24h mode
+	ora newhour
+	sta rtcregs+RTC_HOUR
+	ldy #RTC_CSEC
+	ldx #RTC_HOUR+1
+	jsr wrregs
+	; start
+	lda newsec
+	ora #RTC_ST
+writesec
+	sta rtcregs+RTC_SEC
+	ldy #RTC_SEC
+	ldx #RTC_SEC+1
+	jmp wrregs
+xit	rts
+	.)
+
+	; lines with CLKWIDTH characters each. Codes from $80 are screen codes + $80
+H	=$40+$80
+V	=$5d+$80
+box	.byt $70+$80, H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H, $6e+$80
+	.byt V: .asc " SET CLOCK                  ": .byt V
+	.byt V: .asc "                            ": .byt V
+	.byt V: .asc " DATE:                      ": .byt V
+	.byt V: .asc " TIME:                      ": .byt V
+	.byt V: .asc "                            ": .byt V
+	.byt V: .asc " RETURN = OK, X = CANCEL    ": .byt V
+	.byt $6d+$80, H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H,H, $7d+$80
+
+idx	.byt 0
+len	.byt 0
+tmp	.byt 0
+sum	.byt 0
+changed	.byt 0
+datechg	.byt 0
+newday	.byt 0
+newmonth .byt 0
+newyear	.byt 0
+newhour	.byt 0
+newmin	.byt 0
+newsec	.byt 0
+	.)
+
+rtcregs	.dsb RTC_NUM,0
+

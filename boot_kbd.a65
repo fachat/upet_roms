@@ -33,6 +33,11 @@ key_pet	.(
 	beq noopt
 	sta opt
 	sta lastopt
+	; the last key counts: a stray byte on RS232 must not leave the serial
+	; console enabled when the selection is done on the keyboard
+	lda conf_bootkbd
+	and #255-BOOTKBD_SER1-BOOTKBD_SER2
+	sta conf_bootkbd
 	tya
 	jmp add_bootkbd
 nolast	lda #0

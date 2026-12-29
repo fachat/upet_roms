@@ -31,6 +31,10 @@ BOOT_VCOUNT	=(USBBANK<<15) + $00fe
 	ldx #t_printc2
 	stx usb_drv_print_cb_addr
 
+	; no mouse in the boot menu, as every character ends the menu
+	lda #0
+	sta usb_drv_mouse_on
+
 	sep #%00010000
 	.xs
 
@@ -108,6 +112,14 @@ t_uninstall .(
 
 	lda #<-1
 	sta lock
+
+	; use the mouse after the boot menu
+	lda #USBBANK
+	sta BANK
+	lda #$80
+	sta usb_drv_mouse_on
+	lda #MAP_BAS
+	sta BANK
 	rts
 	.)
 
