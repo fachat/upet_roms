@@ -3,6 +3,62 @@
 
 tmp	=$0780ff	; last byte in stack on BLK 15
 
+SPI_SEL_SDC	=3+8	; device 3 on SPI bus, mode 0, slow clock
+SDC_TRIES	=3
+
+	; -----------------------
+	; Switch an SD-Card to SPI mode, before anything else is loaded from flash.
+	; After power up the card is in SD mode, where it does not use its select
+	; line, and may take traffic for the other SPI devices as commands.
+	; Only a CMD0 with the select line low switches it to SPI mode, where it
+	; stays until power off.
+	; It does not matter if there is no card or it does not answer, as the
+	; DOS does the actual init (and handles cards inserted later).
+
+	.as
+	.xs
+&sdcard_spimode_xs
+	.(
+	ldy #SDC_TRIES
+try	lda #SPIOFF+8
+	sta SPICTRL	; no device, slow clock
+	ldx #16		; at least 74 clocks, plus the rest of a started command
+clk	jsr sendff
+	dex
+	bne clk
+
+	lda #SPI_SEL_SDC
+	sta SPICTRL
+	ldx #cmd0_end-cmd0-1
+cmd	lda cmd0,x
+	jsr send
+	dex
+	bpl cmd
+
+	ldx #10
+resp	jsr sendff
+	bpl done	; b7=0 is an answer
+	dex
+	bne resp
+
+	dey
+	bne try
+
+done	lda #SPIOFF
+	sta SPICTRL
+	; the card releases MISO with the next clocks, fall through
+
+sendff	lda #$ff
+send	sta SPIDATA
+wait	bit SPICTRL
+	bmi wait
+	lda SPIPEEK	; sets N
+	rts
+
+cmd0	.byt $95,0,0,0,0,$40	; CMD0 with CRC, sent from the end to the start
+cmd0_end
+	.)
+
 
         ; -----------------------                                        
         ; copy over SD Card code to RAM                                      

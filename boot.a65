@@ -71,6 +71,9 @@ jmpboot
 	sta SPEED	; $e803 - 1MHz
 	sta BUSWIN	; $e804
 
+	; switch an SD-Card to SPI mode before more is loaded from flash
+	jsr sdcard_spimode_xs
+
 	lda #VIDBLK	; for the PET default VICCY base address of $1000
 	sta VMAP
 
