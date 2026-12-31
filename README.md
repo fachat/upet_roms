@@ -43,6 +43,18 @@ Then follow the various ROM images.
 
 	Boot Image
 
+        +----+ $2c000
+        |    |         autoload code (2k)
+        +----+ $2b800
+        |    |         HSG card ROM ($a000, only the first $f00 bytes are used)
+        +----+ $2a800
+        |    |         BASIC 4 boot code (rom4)
+        +----+ $29800
+        |    |         supermon816 (6k)
+        +----+ $28000
+        |    |         IOEXT: serial (rs232) and I2C driver
+        +----+ $27000
+        |    |         PET burn-in tests (8k)
         +----+ $25000
         |    |         Fast IEC code, incl dispatcher
         +----+ $24000
@@ -151,6 +163,50 @@ The follwing features are present:
 1. Shift + Left-Arrow: switch between text and graphics display.
 1. Ctrl + Left-Shift + Right-Shift + DEL: reset the PET
 
+### High Speed Graphics card
+
+For BASIC 4 (options 4, 6 and 8, normal and shifted), the settings menu has the option HSG CARD. It enables the emulation of the
+"High Speed Graphics" card for the CBM 8032:
+
+- ".": off
+- "5": 512x512 pixels, EF9365 (version A of the card)
+- "2": 512x256 pixels with two pages, EF9366 (version B)
+
+The option is only shown when the FPGA has the drawing engine. The boot code then loads the ROM of the card to $a000-$aeff, maps its registers
+to $af00-$afff, and uses the video RAM at $090000-$097fff for the graphics. The graphics have the colour of the SCREEN COL option.
+
+Start the BASIC extension with SYS 40960. See the manual (`docs/hsg-manual-english.pdf` in the FPGA repository) for the commands.
+Use a 50 Hz video mode. At 60 Hz the first and last lines are not visible.
+
+### Autoload
+
+Pressing `L` in the boot menu, or `A` in the settings menu (where `L` loads the settings), sets up one of the boot options, but then loads and starts a program from disk instead of starting BASIC.
+It is configured on the second page of the settings menu (move the cursor down behind the last option). Space or cursor right
+selects the next value, cursor left the previous one. As the other settings, they are stored with `S`.
+
+- AUTO CONFIG: the boot option to set up: 1, 2, 4, 6, or 8, or the same with SHIFT. Default is 8.
+- AUTO UNIT: unit number to load from, 8-30. Default is 8. Which drive this is depends on the settings SD-CARD, SD UNIT, SER IEC and UNIT +16 of the selected boot option, exactly as for LOAD in BASIC. BASIC 1 and 2 only have the IEEE488 bus.
+- AUTO DRIVE: drive number 0-9, or NONE to not send a drive number. Default is NONE.
+- AUTO FILE: file name to load, `AUTOLOAD`, `*` or `LOADER`. Default is `AUTOLOAD`.
+
+The program is loaded to the address in its first two bytes.
+
+A program with the load address $0401 is a BASIC program. The normal cold start of BASIC is done, and then the program is started as with RUN. The DOS wedge and the banner of the extended editor
+are not active, as they use the keyboard buffer. Use SYS 59648 to enable them.
+The unit number and the file name (with the drive number, if there is one) are set in the variables of the ROM as after LOAD, so that the program can load
+more files from the same place. With BASIC 2 and 4 these are $d4 (unit), $d1 (length of the name) and $da/$db (its address), with BASIC 1 $f1, $ee and $f9/$fa.
+
+All other programs are machine code, and started with a jump to the load address, which must be $0200 or above.
+The ROMs are loaded, and speed, video mode, memory map and HSG card are set up, but the init code of the ROMs is not called:
+
+- the CPU is in 6502 emulation mode, interrupts are disabled, and the stack is empty
+- the I/O chips are initialized, but their interrupts are disabled
+- the zeropage and the interrupt vectors in $90-$95 are not set. Set them before enabling interrupts
+
+If the program cannot be loaded, AUTOLOAD ERROR is shown for about two seconds, and then BASIC is started.
+
+Note: with the shifted option 6 without the new editor (8296 with original editor ROM), $9000-$9fff only writes to the video RAM. So programs cannot be loaded there.
+
 ### Machine language monitor
 
 The extended @ASS monitor has been replaced by Supermon816, a 65816 machine language monitor.
@@ -230,6 +286,12 @@ With BASIC 4 there are multiple options that need to be considered:
         |    |
          ...           free
         |    |
+        +----+ $098000
+        |    |         HSG card graphics (only when enabled)
+        +----+ $090000
+        |    |
+         ...           free
+        |    |
         +----+ $089000
         |    |         Video data (mapped to bank 0)
         +----+ $088000
@@ -276,7 +338,8 @@ With BASIC 4 there are multiple options that need to be considered:
          ...                                             +----+   +----+  $00C000
         |    |                                           |    |   |    |
         +----+ $00B000                                   |    |   |    |  Two sets of 16k pages
-        |    |         free                              |    |   |    |  mapped from bank 1
+        |    |         free, or HSG card ($a000-$afff)   |    |   |    |  mapped from bank 1
+        |    |         free                              |    |   |    |
         |    |                                           |    |   |    |
         |    |                                           |    |   |    |
         |    |                                           |    |   |    |

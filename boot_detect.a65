@@ -203,6 +203,27 @@ sl      sta VICCY
 	jsr add_detect
 	.)
 
+; ---------------------
+	; drawing engine (EF936x) in Viccy, and the HSG card emulation
+
+	.(
+	; Without it, the register bank cannot be selected.
+	; Not on the CPLD, where $e800 is the video control
+	bit conf_cpld
+	bmi nodev
+	lda #REGBANK_EXT
+	sta REGBANK
+	eor REGBANK
+	bne nogdp
+	sta EXTCTRL	; AC=0: HSG card off, in case of a warm start
+
+	lda #DETECT2_GDP
+	jsr add_detect2
+
+nogdp	lda #REGBANK_UPET
+	sta REGBANK
+nodev
+	.)
 	; ---------------------
 
 	rts

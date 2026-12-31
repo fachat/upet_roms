@@ -25,8 +25,21 @@ key_usb	.(
 
 	; AC has 
 key_pet	.(
+	; The matrix can change while it is scanned. As the shift key is not in the same
+	; row as e.g. the cursor keys, a scan may see only one of them. So
+	; - shift also counts when it was only seen in the previous scan
+	; - when only shift has been released, but the key itself is still down, this is
+	;   not a new key. Otherwise cursor left would be followed by cursor right
+	lda shift
+	sta lastshift
 	jsr checkkbd_xs
 	bcc nolast
+	ora lastshift
+	cpx lastkey
+	bne newkey
+	cmp #128	; shift flag
+	bcc noopt
+newkey	stx lastkey
 	jsr conv_pet2char
 	bcc nolast
 	cmp lastopt
@@ -42,7 +55,11 @@ key_pet	.(
 	jmp add_bootkbd
 nolast	lda #0
 	sta lastopt
+	sta lastkey
 noopt 	rts
+
+lastkey	.byt 0		; matrix number of the last key, 0= none
+lastshift .byt 0	; shift flag of the previous scan
 	.)
 
 add_bootkbd .(
@@ -218,6 +235,8 @@ openkbd
 	beq isopt
 	cpx #38		; "H" for HW debug
 	beq ishwdebug
+	cpx #44		; "L" for autoload
+	beq isauto
 
 	; PET B-type keyboard
 	ldy #BOOTKBD_PETB
@@ -238,6 +257,8 @@ openkbd
 	beq isopt
 	cpx #61		; "H" on B kbd for HW debug
 	beq ishwdebug
+	cpx #51		; "L" on B kbd for autoload
+	beq isauto
 
 	; C64 keyboard
 	ldy #BOOTKBD_C64
@@ -262,12 +283,16 @@ openkbd
 	beq is9
 	cpx #37		; "H on C64 kbd
 	beq ishwdebug
+	cpx #59		; "L" on C64 kbd for autoload
+	beq isauto
 is9
 	pla		; get shift from stack and ignore
 bloopx
 	clc	
 	rts
 
+isauto	ldx #"l"
+	.byt $2c
 ishwdebug
 	ldx #"h"
 	.byt $2c

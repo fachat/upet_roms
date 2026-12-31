@@ -26,13 +26,16 @@
 ;	bit 5: n/a
 ;	bit 4: enable USB support (mouse/kbd)
 ;	bit 3: default screen col (placeholder)
+;	bit 2: HSG card (placeholder)
 ; optu bits are:
 ;	bits 7+6: speed indicator
 ;	bits 5+4: default screen col
+;	bits 3+2: HSG card: 00= off, 01= 512x512 (EF9365), 10= 512x256 (EF9366)
 ;	bits 1+0: unit for SD Card -8
 ;
 ; The video mode is stored behind the checksum, with its own check value. So the
 ; settings from older ROM versions are still valid, and vice versa.
+; The same is true for the autoload settings, which follow behind the video mode.
 
 ; device 5 on SPI bus, mode 0, slow clock
 SPI_SEL_EEPROM	=5+8	
@@ -87,6 +90,13 @@ ser_ok
 	ldy #255-OPT2_UNITOFF_M
 	jsr clrmask2
 via_ok
+	; the HSG card needs a Viccy with drawing engine
+	lda conf_detect2
+	and #DETECT2_GDP
+	bne gdp_ok
+	ldy #255-OPT2_HSG
+	jsr clrmask2
+gdp_ok
 	rts
 	.)
 
@@ -189,7 +199,7 @@ load_from_eeprom_xs .(
 ;sta $8028,y
 
 	iny
-	cpy #opts_vals_end-opts_vals	; 3 sets of 12 bytes of options, +1 byte checksum, +2 bytes video mode
+	cpy #opts_vals_end-opts_vals	; 3 sets of 12 bytes of options, +1 byte checksum, +2 bytes video mode, +5 bytes autoload
 	bcc @1
 
 :	bit SPICTRL:bmi :-
@@ -209,6 +219,12 @@ load_from_eeprom_xs .(
 nohpd	ora video_mode
 	jsr set_video_xs
 novideo
+	; autoload settings, use the defaults if there are none stored
+	jsr al_checksum_xs
+	cmp al_chk
+	beq al_ok
+	jsr al_default_xs
+al_ok
 	jsr do_checksum_xs
 	cmp checksum
 	bne mismatch
@@ -228,6 +244,9 @@ save_to_eeprom_xs .(
 	sta video_mode
 	eor #$ff
 	sta video_chk
+
+	jsr al_checksum_xs
+	sta al_chk
 
 	jsr do_checksum_xs
 	sta checksum
@@ -263,7 +282,7 @@ byteloop
 	sta SPIDATA
 	inx
 
-	cpx #opts_vals_end - opts_vals	; 3*12+1+2
+	cpx #opts_vals_end - opts_vals	; 3*12+1+2+5
 	bcs done
 
 	txa
@@ -338,11 +357,38 @@ load_from_rom_xs .(
 	sta opts_vals,y
 	dey
 	bpl @1
+	; fall-through
+	.)
+
+al_default_xs .(
+	ldy #AL_NUM-1
+@1	lda al_vals_dflt,y
+	sta al_vals,y
+	dey
+	bpl @1
+	rts
+	.)
+
+	; the start value makes sure an empty EEPROM is not valid
+al_checksum_xs .(
+	lda #$5a
+	ldy #AL_NUM-1
+@1	eor al_vals,y
+	dey
+	bpl @1
 	rts
 	.)
 
 	; ==========================================================
 	; screen routines
+	;
+	; The options are shown in the order of the "menu" table below. What an entry
+	; does is only defined by its option index (OPT?_*_I), i.e. by its bit in
+	; opts1/opts2. So entries can be moved, added or removed there without changing
+	; the options themselves, or what is stored in the EEPROM.
+	; If there are more than PAGE_ROWS entries, the menu gets more than one page.
+	; OPT_SPACER_I is an empty line that the cursor skips. It must not be the first or
+	; last entry of the menu.
 	.(
 
 	.xl
@@ -351,6 +397,11 @@ load_from_rom_xs .(
 ; distance every 2 chars
 start	=$8000+40*9+13
 pos	=2
+
+HEADER	=$8000+40*7	; the two header lines above the options
+
+PAGE_ROWS =12		; number of options per page (screen lines 9-20, "more" is in line 21,
+			; and line 22 is empty, above the status line)
 
 &opttext_xl .(
 	ldx #0
@@ -378,40 +429,153 @@ text	.asc "           MICRO-/ULTI-PET              "
 		"V"+128,		\
 		"IDEO MODE, SET ",	\
 		"C"+128,		\
-		"LOCK           "
+		"LOCK, ",		\
+		"A"+128,		\
+		"UTOLOAD "
 	.asc "                                        "
+&opttext_hdr
 	.asc "            <--NORMAL---> <--SHIFTED--> "
 	.asc "             1 2 4 6 8 X   1 2 4 6 8 X  "
-	.asc "SPEED                                   "
-	.asc "KERNAL                                  "
-	.asc "BASIC                                   "
-	.asc "EDITOR                                  "
-	.asc "MONITOR                                 "
-        .asc "SD-CARD                                 "
-        .asc "SD UNIT                                 "
-	.asc "SER IEC                                 "
-	.asc "UNIT +16                                "
-	.asc "RS232/I2C                               "
-	.asc "--                                      "
-        .asc "USB HID                                 "
-        .asc "SCREEN COL                              "
 	.asc 0
 	.)
 
+	; ----------------------------------------------------------
+	; menu entries in the order on the screen: option index, text (max. 12 chars), 0
+
+menu	.byt OPT1_SPEED_I
+	.asc "SPEED",0
+	.byt OPT1_KERNAL_I
+	.asc "KERNAL",0
+	.byt OPT1_BASIC_I
+	.asc "BASIC",0
+	.byt OPT1_EDITOR_I
+	.asc "EDITOR",0
+	.byt OPT1_816MON_I
+	.asc "MONITOR",0
+	.byt OPT1_SDCARD_I
+	.asc "SD-CARD",0
+	.byt OPT1_SDUNIT_I
+	.asc "SD UNIT",0
+	.byt OPT1_SIEC_I
+	.asc "SER IEC",0
+	.byt OPT2_UNITOFF_I
+	.asc "UNIT +16",0
+	.byt OPT2_SERA_I
+	.asc "RS232/I2C",0
+	.byt OPT2_USBHID_I
+	.asc "USB HID",0
+	.byt OPT2_SCRCOL_I
+	.asc "SCREEN COL",0
+	.byt OPT2_HSG_I
+	.asc "HSG CARD",0
+	.byt OPT_SPACER_I,0
+	; autoload, see showal
+	.byt OPT_AL_I
+	.asc "AUTO CONFIG",0
+	.byt OPT_ALUNIT_I
+	.asc "AUTO UNIT",0
+	.byt OPT_ALDRIVE_I
+	.asc "AUTO DRIVE",0
+	.byt OPT_ALFILE_I
+	.asc "AUTO FILE",0
+	.byt $ff		; end of menu
+menu_end
+	.assert menu_end - menu < 257, "menu table too long for 8 bit index"
+
+more	.asc "-- MORE --",0
+
 	.xs
 
+	; find the menu entry for row y
+	; out:	YR= option index, N=1 if behind the end of the menu
+	;	XR= offset of the entry in the menu table
+getrow .(
+	ldx #0
+	ldy y
+next	lda menu,x
+	bmi found		; end of menu
+	dey
+	bmi found
+skip	inx
+	lda menu,x
+	bne skip
+	inx
+	bra next
+found	tay
+	rts
+	.)
+
+	; set pos to the start of the line for row y, and clear it
+clrline	.(
+	jsr getpos_l
+	ldy #39
+	lda #" "
+@1	sta (pos),y
+	dey
+	bpl @1
+	rts
+	.)
+
 	; ----------------------------------------------------------
-	; display all options
+	; display all options, starting with the first page
 
 &set_opts_xs .(
+	lda #0
+	sta top
+	jsr showpage
+	lda #0
+	sta x
+	sta y
+	jmp act
+	.)
 
+	; ----------------------------------------------------------
+	; display the page that starts with row "top". Overwrites x and y
+
+showpage .(
+	lda top
+	sta y
+
+	; the header is only for the options that have 12 values
+	jsr getrow
+	cpy #OPT_AL_I
+	ldy #79
+@2	lda #" "
+	bcs @3
+	lda opttext_hdr,y
+@3	and #$bf
+	sta HEADER,y
+	dey
+	bpl @2
+lineloop
+	jsr clrline
+	jsr getrow
+	bpl isopt
+	jmp nextrow		; only clear the lines behind the last option
+isopt
+	sty optind
+
+	ldy #0
+label	inx
+	lda menu,x
+	beq labelend
+	and #$bf		; to PET Screencode
+	sta (pos),y
+	iny
+	bne label
+labelend
 	ldx #0
 	stx x
-	ldy #0
-	sty y
+	ldy optind
+	cpy #OPT_AL_I
+	bcc rowloop
+	cpy #OPT_SPACER_I
+	beq spacer
+	jsr showal
+spacer	bra nextrow
 rowloop	
 	jsr getpos
-	ldy y
+	ldy optind
 	ldx x
 	cpy #8
 	bcs upper
@@ -438,6 +602,8 @@ rl1	beq nextopt
 uppr	
 	cpy #OPT2_SCRCOL_I
 	beq color
+	cpy #OPT2_HSG_I
+	beq hsg
 	lda opts_vals2,x
 	and pow2-8,y
 	jsr showopt
@@ -458,21 +624,37 @@ speed	lda unit_vals,x
 
 color	lda unit_vals,x
 	jsr showcol
+	bra nextopt
+
+hsg	lda unit_vals,x
+	jsr showhsg
 	; bra nextopt	; fallthrough
 
 nextopt	inc x
 	ldx x
 	cpx #OPT_MAX_X_I
 	bcc rowloop
-	ldx #0
-	stx x
-	inc y
-	ldy y
-	cpy #OPT_MAX_Y_I
-	bcc rowloop
+
+nextrow	inc y
+	lda y
+	sec
+	sbc top
+	cmp #PAGE_ROWS
+	bcs pagedone
+	jmp lineloop
+pagedone
+	; is there another page?
+	jsr clrline
+	jsr getrow
+	bmi nomore
 	ldy #0
-	sty y
-	jmp act
+@1	lda more,y
+	beq nomore
+	and #$bf
+	sta (pos),y
+	iny
+	bne @1
+nomore	rts
 	.)
 
 &showunit .(
@@ -535,6 +717,116 @@ isW	lda #"W"&$bf
 	rts
 	.)
 
+	; "." = off, "5" = 512x512, "2" = 512x256
+&showhsg .(
+	and #OPTU_HSG
+	beq off
+	.assert OPTU_HSG_512 == 4, "compare"
+	cmp #OPTU_HSG_256
+	lda #"5"
+	bcc show
+	lda #"2"
+	.byt $2c
+off	lda #OFFCHAR
+show	ldy #1
+	sta (pos),y
+	rts
+	.)
+
+	; ----------------------------------------------------------
+	; autoload settings: a single value per line
+	; in: YR= option index
+
+&showal	.(
+	phy
+	lda x			; keep the column
+	pha
+	stz x
+	jsr getpos
+	pla
+	sta x
+	lda #9
+	sta optind		; clear a longer value
+	ldy #1
+	lda #" "
+@1	sta (pos),y
+	iny
+	dec optind
+	bne @1
+
+	pla
+	tax
+	ldy #1
+	lda al_vals-OPT_AL_I,x
+	cpx #OPT_ALUNIT_I
+	bcc config
+	beq unit
+	cpx #OPT_ALFILE_I
+	beq file
+
+	; drive
+	ldx #t_none-texts
+	cmp #AL_DRIVE_NONE
+	bcs putx
+digit	ora #"0"
+putc	sta (pos),y
+	iny
+	rts
+
+file	ldx #t_name-texts
+	.assert AL_FILE_FIRST == 1, "compare"
+	cmp #AL_FILE_FIRST
+	bcc putx
+	beq first
+	ldx #t_loader-texts
+	bra putx
+first	lda #"*"
+	bra putc
+
+unit	ldx #"0"
+	sec
+@2	sbc #10
+	bcc @3
+	inx
+	bra @2
+@3	adc #10			; C=0
+	pha
+	cpx #"0"
+	bne @5
+	ldx #" "
+@5
+	txa
+	jsr putc
+	pla
+	bra digit
+
+config	cmp #5
+	bcc @4
+	sbc #5
+	pha
+	ldx #t_shift-texts
+	jsr putx
+	pla
+@4	tax
+	lda chars,x
+	bra putc
+
+putx	lda texts,x
+	beq done
+	and #$bf
+	sta (pos),y
+	iny
+	inx
+	bra putx
+done	rts
+
+texts
+t_none	.asc "NONE",0
+t_name	.asc "AUTOLOAD",0
+t_loader .asc "LOADER",0
+t_shift	.asc "SHIFT ",0
+	.)
+
 &showprio .(
 	beq prioser
 	lda #"P"
@@ -546,7 +838,7 @@ prioser	lda #"S"
 	rts
 	.)
 
-	; set pos screen pointer to x/y
+	; set pos screen pointer to x/y. Row y must be on the current page
 &getpos	.(
 	jsr getpos_l
 &&getpos_c
@@ -566,6 +858,8 @@ prioser	lda #"S"
 	lda #0
 	sta pos+1
 	lda y
+	sec
+	sbc top
 	asl
 	asl	
 	asl	; by 8
@@ -596,6 +890,9 @@ deact
 act	.(
 	jsr getpos_l
 	jsr line_inv
+	jsr getrow
+	cpy #OPT_AL_I		; no columns there
+	bcs noal
 	jsr getpos_c
 	ldy #1
 al	lda (pos),y
@@ -604,7 +901,7 @@ al	lda (pos),y
 	sta (pos),y
 	dey
 	bpl al
-	rts
+noal	rts
 	.)
 
 line_inv .(
@@ -654,9 +951,16 @@ found	tya
 cmds	.byt TC_CRGT, TC_CLFT, TC_CUP, TC_CDWN
 	.byt " ", "x", "s", "l", "r"
 	.byt "v", "V", "V"+128, "c"	; shift-v is V+128 on USB keyboards
+	.byt "a"
 cmda	.word right, left, up, down
 	.word action, out, save, load, reset
 	.word nxvideo, pvvideo, pvvideo, clock
+	.word auto
+
+	; --------------------------
+	; start autoload. This is "l" in the boot menu, but that is LOAD here
+auto	lda #"l"
+	rts			; C=1, leave the settings screen
 
 	; --------------------------
 	; eeprom actions
@@ -684,13 +988,8 @@ video	and #VMODE_MASK
 	bra endo
 
 	; --------------------------
-	; set the clock, and restore the screen
+	; set the clock, and restore the screen (the clock only covers option lines)
 clock	jsr set_clock_xs
-	rep #%00010000
-	.xl
-	jsr opttext_xl
-	sep #%00010000
-	.xs
 	jsr set_opts_xs
 	clc
 	rts
@@ -698,41 +997,79 @@ clock	jsr set_clock_xs
 	; --------------------------
 	; handle cursor actions
 
-left 	ldx x
+left 	jsr getrow
+	cpy #OPT_AL_I
+	bcs goprev
+	ldx x
 	beq endo
 	ldy y
 nxleft	dex
 goleft	stx x
 	bra endo
 
-right 	ldx x
+goprev	jmp alprev
+gonext	jmp alnext
+
+right 	jsr getrow
+	cpy #OPT_AL_I
+	bcs gonext
+	ldx x
 nxrght	cpx #OPT_MAX_X_I-1
-	bcs endo
+	bcs endo2
 	inx
 	ldy y
 gorght	stx x
 	bra endo2
 
-up	ldy y
+up	lda y
 	beq endo2
-nxup	dey
-	ldx x
-goup	sty y
+	dec y
+	jsr getrow
+	cpy #OPT_SPACER_I
+	beq up
+	lda y
+	cmp top
+	bcs endo2
+	lda top
+	sbc #PAGE_ROWS-1	; previous page (C=0 from cmp)
+	bra gopage
+
+down	inc y
+	jsr getrow
+	bmi atend
+	cpy #OPT_SPACER_I
+	beq down
+	lda y
+	sec
+	sbc top
+	cmp #PAGE_ROWS
+	bcc endo2
+	lda top
+	adc #PAGE_ROWS-1	; next page (C=1 from cmp)
+
+	; show page starting with row AC, keep cursor x/y
+gopage	sta top
+	lda x
+	pha
+	lda y
+	pha
+	jsr showpage
+	pla
+	sta y
+	pla
+	sta x
 	bra endo2
 
-down	ldy y
-nxdown	cpy #OPT_MAX_Y_I-1
-	bcs endo2
-	ldx x
-	iny
-godo	sty y
+atend	dec y
 endo2	jmp endo
 
 	; --------------------------
 	; handle actual change
 
-action	ldx x
-	ldy y
+action	jsr getrow		; option index in YR
+	cpy #OPT_AL_I
+	bcs gonext
+	ldx x
 	; check mask
 	cpy #8
 	bcs mask8
@@ -758,6 +1095,10 @@ maskchk	beq noact
 	bra act2b
 act2	cpy #OPT2_SCRCOL_I
 	beq actcol
+	cpy #OPT2_HSG_I
+	bne @1
+	jmp acthsg
+@1
 	lda opts_vals2,x
 	eor pow2-8,y
 	sta opts_vals2,x
@@ -822,6 +1163,45 @@ actcol 	.(
 	sta unit_vals,x
 ok	jsr showcol
 	jmp endo
+	.)
+
+	; off -> 512x512 -> 512x256 -> off
+acthsg	.(
+	lda unit_vals,x
+	and #OPTU_HSG
+	clc
+	adc #OPTU_HSG_512
+	cmp #OPTU_HSG
+	bcc ok
+	lda #0
+ok	eor unit_vals,x
+	and #OPTU_HSG
+	eor unit_vals,x
+	sta unit_vals,x
+	jsr showhsg
+	jmp endo
+	.)
+
+	; next / previous value for the option in YR
+alnext	.(
+	lda al_vals-OPT_AL_I,y
+	cmp al_max-OPT_AL_I,y
+	inc
+	bcc set
+	lda al_min-OPT_AL_I,y
+	bra set
+&alprev	lda al_vals-OPT_AL_I,y
+	cmp al_min-OPT_AL_I,y
+	beq wrap
+	dec
+	bra set
+wrap	lda al_max-OPT_AL_I,y
+set	sta al_vals-OPT_AL_I,y
+	jsr showal
+	jmp endo
+
+al_min	.byt 0, 8, 0, 0
+al_max	.byt 9, 30, AL_DRIVE_NONE, AL_FILE_LOADER
 	.)
 
 	.)
@@ -893,7 +1273,14 @@ c64kbd	lda #OPT0_C64KBD
 	and opts_mask2,x
 	sta opt2
 
-	lda unit_vals,x
+	; no HSG card if this model or the hardware does not have it
+	lda opts_mask2,x
+	and #OPT2_HSG
+	bne hsg
+	lda #255-OPTU_HSG
+	.byt $2c
+hsg	lda #255
+	and unit_vals,x
 	sta optu
 
 	lda conf_bootkbd
@@ -905,6 +1292,32 @@ c64kbd	lda #OPT0_C64KBD
 	sta opt2
 noser   sec
         rts
+	.)
+
+	; ----------------------------
+	; take over the autoload settings
+	; out: AC= option char to start
+&&set_autoload_xl .(
+	sep #%00010000
+	.xs
+	lda al_unit
+	sta conf_al_unit
+	lda al_drive
+	sta conf_al_drive
+	lda al_file
+	sta conf_al_file
+	lda #1
+	sta conf_al
+	; 0-4 is normal, 5-9 is shifted
+	lda al_opt
+	cmp #5
+	bcc @1
+	adc #0			; C=1, skip "x"
+@1	tax
+	lda chars,x
+	rep #%00010000
+	.xl
+	rts
 	.)
 
 MAX_KEYS =6
@@ -933,8 +1346,9 @@ opts
 
 	; temp
 x	.byt 0
-y	.byt 0
-row	.word 0
+y	.byt 0		; row in the menu table, independent from the page
+top	.byt 0		; first row of the current page
+optind	.byt 0		; option index of the row to display
 
 pow2	.byt %10000000
 	.byt %01000000
@@ -967,17 +1381,17 @@ pow2	.byt %10000000
 &opts_mask2
 	.byt %00001000		; 1
 	.byt %00001000		; 2
-	.byt %11011000		; 4
-	.byt %11011000		; 6
-	.byt %11011000		; 8
+	.byt %11011100		; 4
+	.byt %11011100		; 6
+	.byt %11011100		; 8
 
 	.byt %00000000		; 9
 
 	.byt %00001000		; 1
 	.byt %00001000		; 2
-	.byt %11011000		; 4
-	.byt %11011000		; 6
-	.byt %11011000		; 8
+	.byt %11011100		; 4
+	.byt %11011100		; 6
+	.byt %11011100		; 8
 
 	.byt %00000000		; X
 
@@ -1034,6 +1448,14 @@ unit_vals_dflt
 	.byt %00000000		; 8
 	.byt %00000000		; X
 
+	; autoload, in the order as below
+al_vals_dflt
+	.byt 4			; "8"
+	.byt 8
+	.byt AL_DRIVE_NONE
+	.byt AL_FILE_NAME
+AL_NUM	=*-al_vals_dflt
+
 checksum_tmp
 	.byt 0
 
@@ -1052,6 +1474,12 @@ video_mode
 	.byt 0
 video_chk		; = video_mode eor $ff
 	.byt 0
+al_vals			; in the order of OPT_AL_I etc
+al_opt	.byt 0		; 0-4: 1/2/4/6/8, 5-9: same shifted
+al_unit	.byt 0		; 8-30
+al_drive .byt 0		; 0-9, or AL_DRIVE_NONE
+al_file	.byt 0		; AL_FILE_*
+al_chk	.byt 0		; see al_checksum_xs
 opts_vals_end
 
 

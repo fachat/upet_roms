@@ -62,5 +62,14 @@ FLASH_MON_L		=$1800
 FLASH_ROM4		=$0298
 FLASH_ROM4_L		=$1000
 
-FLASH_NEXT		=$02a8
+; HSG card ROM for $a000. The last page of the 4k image is where the registers
+; of the card are, so it is not loaded
+FLASH_HSG		=$02a8
+FLASH_HSG_L		=$0f00
+
+; autoload, runs in the lower memory
+FLASH_AUTOLOAD		=$02b8
+FLASH_AUTOLOAD_L	=$0800
+
+FLASH_NEXT		=$02c0
 

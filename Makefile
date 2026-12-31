@@ -52,7 +52,8 @@ ORIGROMS=$(ROMDIR)/edit40g $(ROMDIR)/edit40b \
 	$(ROMDIR)/edit80g $(ROMDIR)/edit80b \
 	$(ROMDIR)/basic1 $(ROMDIR)/edit1 $(ROMDIR)/kernal1 \
 	$(ROMDIR)/basic2 $(ROMDIR)/edit2g $(ROMDIR)/kernal2 \
-	$(ROMDIR)/basic4 $(ROMDIR)/kernal4
+	$(ROMDIR)/basic4 $(ROMDIR)/kernal4 \
+	$(ROMDIR)/hsg
 
 TOOLS=romcheck
 
@@ -66,7 +67,7 @@ spiimg: zero boot chargen_pet16 chargen_pet1_16 iplldr \
 	$(EDITROMS) $(ORIGROMS) $(ROMDIR)/kernal4c \
 	$(ROMDIR)/edit80_grfkb_ext_chk.bin $(ROMDIR)/edit80_chk.bin \
 	usbcode dos.bin fieccode cbm-burnin-tests/pet_burnin_rom \
-	ioext-core.bin smon.bin rom4
+	ioext-core.bin smon.bin rom4 autoload
 	# ROM images
 	cat iplldr					> $@	# 256b   : IPL loader
 	cat boot					>> $@	# 8k-256 : boot code
@@ -110,6 +111,10 @@ spiimg: zero boot chargen_pet16 chargen_pet1_16 iplldr \
 	cat smon.bin					>> $@	# 6k
 	#### BASIC4 boot overlay
 	cat rom4					>> $@	# 4k
+	#### High Speed Graphics card ROM for $$a000
+	cat $(ROMDIR)/hsg				>> $@	# 4k
+	#### autoload
+	cat autoload					>> $@	# 2k
 
 
 zero: 
@@ -144,6 +149,9 @@ rom4: rom4.a65 patch4.a65 boot_start.a65 boot_ser4.a65 $(wildcard *.i65) \
 		upet_supermon816/tsrinst4.a65 upet_supermon816/tsrcomp4.a65 \
 		$(wildcard upet_ioext/*.a65 upet_ioext/*.i65) | upet_ioext
 	xa -E -w -XCA65 -XMASM -Iupet_ioext -Iusb65/platforms/upet -k -P $@.lst -o $@ $<
+
+autoload: autoload.a65 boot_start.a65 boot_opts.i65 flash.i65
+	xa -w -XCA65 -XMASM -k -P $@.lst -o $@ $<
 
 romtest02: romtest02.a65
 	xa -w -o romtest02 romtest02.a65
@@ -223,6 +231,9 @@ $(ROMDIR)/edit80g:
 	curl -f -o $@ $(ARCHIVE)/firmware/computers/pet/edit-4-80-n-50Hz.4016_to_8016.bin
 $(ROMDIR)/edit80b:
 	curl -f -o $@ $(ARCHIVE)/firmware/computers/pet/edit-4-80-b-60Hz.901474-03.bin
+
+$(ROMDIR)/hsg:
+	curl -f -o $@ $(ARCHIVE)/firmware/computers/pet/other/324381-01b.bin
 
 ##########################################################################	
 # Steve's modified/re-created editor ROMs
@@ -332,7 +343,7 @@ ${TOOLS}: % : %.c
 
 clean:
 	rm -f romtest01 romtest01a romtest02 romtest02a zero chargen_pet16 char8to16 charPet2Invers
-	rm -f chargen_pet1_16 kernal4c rom4
+	rm -f chargen_pet1_16 kernal4c rom4 autoload
 	rm -f iplldr edit80_chk.bin edit80_grfkb_ext_chk.bin 
 	rm -f romcheck loadrom loadrom.bin boot 
 	rm -f usbcode 

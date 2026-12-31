@@ -52,7 +52,15 @@ do_atn
 	cmp sd_unit
 	bne no_sd
 	; check if SDCard is detected
-	jsr SDDOS+6*3
+	; b6 of the ATN byte is set for TALK, clear for LISTEN.
+	; If there is no card, TALK only does a quick check for one,
+	; as BASIC4 DIRECTORY does a TALK for each character
+	bit atn_byt
+	bvs sd_talk
+	jsr SDDOS+6*3	; dos_listn
+	bcc is_sdcard
+	bcs no_sd
+sd_talk	jsr SDDOS+7*3	; dos_talk
 	bcc is_sdcard
 no_sd
 	; here either fiec or piec

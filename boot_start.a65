@@ -24,6 +24,14 @@ SPEED		=$e803
 BUSWIN		=$e804
 VMAP		=$e805
 
+; register banks in $e800
+REGBANK		=$e800
+REGBANK_UPET	=$ff	; the registers above
+REGBANK_EXT	=$fc	; hardware extensions
+; in REGBANK_EXT
+EXTCTRL		=$e801
+EXTCTRL_HSG	=%00000001	; map the registers of the HSG card to $af00-$afff
+
 R8296		=$fff0
 
 ; default map/bank
@@ -70,7 +78,7 @@ loadfromflash_xl 	=boot+3
 	; target address is overlay_start
 loadoverlay_xl		=loadfromflash_xl+3
 
-	; jump to reset vector
+	; jump to reset vector, or to autoload when conf_al is set
 end			=loadoverlay_xl+3
 
 	; the hardware DETECT_* bits
@@ -90,7 +98,16 @@ conf_cpld		=optu+1
 conf_vctrl		=conf_cpld+1
 	; more hardware DETECT2_* bits
 conf_detect2		=conf_vctrl+1
-	; 
+	; autoload (see autoload.a65): 0= off, unit, drive (10= none), file name (see AL_FILE)
+conf_al			=conf_detect2+1
+conf_al_unit		=conf_al+1
+conf_al_drive		=conf_al_unit+1
+conf_al_file		=conf_al_drive+1
+	; last value written to MCTRL, i.e. the write protection for the ROMs
+conf_mctrl		=conf_al_file+1
+
+	; where the autoload code is loaded and executed
+AUTOLOAD_ADDR		=$0200
 
 	overlay_start=boot+BOOT_LENGTH
 
@@ -144,6 +161,12 @@ conf_detect2		=conf_vctrl+1
 
 	; the DETECT2_* bits
 	.assert conf_detect2 = *, "address mismatch"
+	.byt 0
+
+	; autoload
+	.assert conf_al = *, "address mismatch"
+	.byt 0,0,0,0
+	.assert conf_mctrl = *, "address mismatch"
 	.byt 0
 
 	; -----------------------------------------------
@@ -201,6 +224,7 @@ nok     inx
         ; switch back to emulation mode
 jmpend
         sta MCTRL
+	sta conf_mctrl
 
 	; on the CPLD, the video control register is $e800, with its own bit layout.
 	; Keep 80 columns (b1), the screen window (b2) and video off (b7), and
@@ -213,7 +237,15 @@ jmpend
 	ora #%00010000
 	sta VCTRL_CPLD
 nocpld
-
+	; for autoload, load the code for it. Only now, so nothing can overwrite it
+	lda conf_al
+	beq noal
+	.assert (AUTOLOAD_ADDR & $ff) = 0, "page boundary"
+	lda #>AUTOLOAD_ADDR
+	ldx #FLASH_AUTOLOAD
+	ldy #FLASH_AUTOLOAD_L
+	jsr jmploadspi_xl
+noal
         ; set X/Y registers to 8 bit ...
         sep #%00010000
         ; ... and tell the assembler about it
@@ -232,7 +264,11 @@ nocpld
         sec
         xce
 
+	lda conf_al
+	bne autoload
         jmp ($fffc)     ; RESET vector
+autoload
+	jmp AUTOLOAD_ADDR
 
 	.)
 	 

@@ -168,6 +168,11 @@ doreal
 
 	jmp hwcheck_xl
 nohwcheck
+	cmp #"l"
+	bne noauto
+	; returns the config char ("1", "2", ..) to use
+	jsr set_autoload_xl
+noauto
 	; convert selected boot option to config bits (opt0-2,u)
 	jsr conv_char2opt_xl
 

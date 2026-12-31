@@ -14,6 +14,8 @@ VCOUNT		=$99
 #include "boot_start.a65"
 #include "boot_opts.i65"
 #include "flash.i65"
+#include "viccy.i65"
+VICCY	=$e880
 
 USB_DRIVERADDRESS=USBBASE
 #include "usb65/platforms/upet/usbrom.i65"
@@ -78,6 +80,7 @@ START	=*
 	lsr
 	rep #$21	; also do clc
 	.al
+	and #$00ff	; upper byte is not defined; keeps carry
 	adc #FLASH_EDIT4B
 	bra do_load
 ;	tax
@@ -95,6 +98,7 @@ n_kbd 	lda opt0
 	lsr
 	rep #$21	; also do clc
 	.al
+	and #$00ff	; upper byte is not defined; keeps carry
 	adc #FLASH_EDIT4NC
 do_load	tax
 	lda #$e0
@@ -103,6 +107,80 @@ do_load	tax
 	jsr loadfromflash_xl
 edit_done
 	.)
+
+	; --------------------------------------------
+	; HSG card: ROM at $a000, registers at $af00
+	.(
+	lda optu
+	and #OPTU_HSG
+	beq nohsg
+
+	; $a000 is behind the end of the overlay code in RAM, see below
+	lda #$a0
+	ldx #FLASH_HSG
+	ldy #FLASH_HSG_L
+	jsr loadfromflash_xl
+
+	; drawing engine, r80-r85 with r63=255
+	lda #VCCY_REGWIN_SEL
+	sta VICCY
+	lda #VCCY_REGWIN_GDP
+	sta VICCY+1
+	lda #VCCY_GDP_BASE
+	sta VICCY+2
+	ldx #0
+l1	lda hsgtab,x
+	sta VICCY+3		; increments the register number
+	inx
+	cpx #hsgtab_end-hsgtab
+	bcc l1
+	; r85: 0= 512x512 (EF9365), 1= 512x256 (EF9366)
+	lda optu
+	and #OPTU_HSG_256
+	beq v512
+	lda #VCCY_GDP_MODE_9366
+v512	sta VICCY+3
+
+	lda #VCCY_REGWIN_SEL
+	sta VICCY
+	lda #VCCY_REGWIN_SPRITES	; as set in detect_xs
+	sta VICCY+1
+
+	; The bitmap is displayed in the colours from r26. Use the same as for text;
+	; the text screen has its colours in the colour memory.
+	; Same decision as in boot_col
+	lda #VCCY_FGBG_COLS
+	sta VICCY
+	lda optu
+	and #32+16
+	cmp #32
+	bcs white
+	cmp #16
+	bcs amber
+	lda #5*16
+	.byt $2c
+amber	lda #13*16
+	.byt $2c
+white	lda #15*16
+	sta VICCY+1
+
+	; map the registers of the card. Stays when $e800 is changed
+	lda #REGBANK_EXT
+	sta REGBANK
+	lda #EXTCTRL_HSG
+	sta EXTCTRL
+	lda #REGBANK_UPET
+	sta REGBANK
+	bra nohsg
+
+	; bitmap at $090000 in the video RAM, i.e. not in the 64k that the Viccy uses
+hsgtab	.byt $00		; r80: start address, bits 8-15
+	.byt $01		; r81: bank in the video RAM
+	.byt 0			; r82: one bit per pixel
+	.byt 1			; r83: pen
+	.byt 0			; r84: eraser
+hsgtab_end
+nohsg	.)
 
 	; --------------------------------------------
 	; check USB patch
@@ -730,6 +808,9 @@ MOVEND
 
 ;---------------------------------------------------
 	.xl
+
+	; the HSG ROM is loaded to $a000 while this code is running
+	.assert * < $a001, "overlay code too long for HSG ROM"
 
 	.dsb $1000-(*-START),$aa
 	;.dsb 256
