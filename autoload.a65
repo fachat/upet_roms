@@ -1,0 +1,545 @@
+
+; Autoload: load a program from disk and start it, instead of starting BASIC.
+;
+; This is loaded from flash by "end" in boot_start.a65, i.e. after the ROMs and the
+; hardware (video, speed, memory map, HSG, ...) have been set up for the selected
+; boot option. The drive is used with the low level IEEE routines of the ROM, so the
+; SD-Card, serial IEC, and the "UNIT +16" option work as they do for LOAD in BASIC.
+;
+; The program is loaded to the address in its first two bytes.
+; A program with the load address $0401 is a BASIC program, and is started with RUN after
+; the normal cold start of the ROM, see "basic" below. All others are started with a jump to
+; the load address, with
+;	- 6502 emulation mode, interrupts disabled, decimal mode off, empty stack
+;	- I/O chips initialized as after a reset, but with their interrupts disabled
+;	- ROMs in place, but none of their init code has been called. So neither the
+;	  zeropage nor the interrupt vectors ($90-$95) are set
+; A BASIC program finds the unit number and the file name (incl. the drive number) in the variables
+; of the ROM, as after LOAD, so it can load more files from the same place.
+; If it cannot be loaded, a message is shown, and then BASIC is started.
+;
+; Memory usage:
+;	$0100-$01bf	the code that does the actual loading, copied from the image. It
+;			cannot be overwritten by the program. So programs can be loaded to
+;			$0200 and above
+;	$0200-$03fb	code to start a BASIC program, as this is not overwritten by it
+;	$0400-$09ff	open the file, and get the load address. This is not needed anymore
+;			when the program is loaded
+;
+; Only uses 65C02 opcodes, and runs in emulation mode
+
+	*=$9000
+#define	OVERLAY
+#include "boot_start.a65"
+#include "boot_opts.i65"
+#include "flash.i65"
+
+PIA1	=$e810
+PIA2	=$e820
+VIA	=$e840
+
+SCREEN	=$8000
+
+; zeropage. Not used by the IEEE routines in any of the ROMs
+ptr	=$fb
+
+; variables of the ROMs, that the IEEE routines need
+; BASIC 2 and 4
+status	=$96		; IEEE status
+stopkey	=$9b		; $ef when the stop key is pressed
+ieeebuf	=$a0		; flag: byte to send is in buffer
+curdev	=$d4		; unit number
+; BASIC 4 only
+tmoflag	=$03fc		; b7: do not stop on timeout
+sdflags	=$03fe		; see "flags" in rom4.a65
+; BASIC 1
+status1	=$020c
+ieeebuf1 =$021d
+curdev1	=$f1
+curdevend =$0222		; last one used by the IEEE routines (byte to send)
+
+CHROUT	=$ffd2
+
+BASICSTART =$0401	; load address of BASIC programs
+
+ST_TIMEOUT =%00000010	; timeout on read
+ST_EOI	=%01000000
+
+SA_OPEN	=$f0
+SA_DATA	=$60
+SA_CLOSE =$e0
+
+	*=AUTOLOAD_ADDR
+loadstart
+	jmp start
+
+	; IEEE routines for the ROMs, order as in jtalk etc.
+	; Must be here, as the BASIC 1 variables above overwrite it when it is not needed anymore
+tabs
+tab1	.word $f0b6, $f15b, $f187, $f17a, $f0ba, $f12c, $f167, $f17e
+tab2	.word $f0b6, $f164, $f18c, $f17f, $f0ba, $f128, $f16f, $f183
+tab4	.word $f0d2, $f193, $f1c0, $f1ae, $f0d5, $f143, $f19e, $f1b9
+	.assert * > curdevend, "BASIC 1 variables overwrite the code"
+
+	; ---------------------------------------------------------
+	; Start a BASIC program that has been loaded to $0401, "ptr" is the end of it.
+	;
+	; This uses the normal cold start of the ROM, so everything is set up as usual. But
+	; the ROM (which is RAM, after all) is changed before, such that
+	;	- the memory test is skipped, as it would overwrite the program. There are always
+	;	  32k. This is replaced with
+	;		lda #0:ldy #$80:bne <behind the test>
+	;	- at the end, instead of NEW and going to the READY prompt, it jumps to
+	;	  "run" in the stack page
+	; "run" restores the ROM, so a later reset works as usual.
+	;
+	; The extended editor ROMs install the DOS wedge and the custom banner with a
+	; "SYS59648" they put into the keyboard buffer. This would end up in the first INPUT or
+	; GET of the program. So it is removed, and the wedge is not active.
+
+basic	.(
+	ldx #runlen
+@1	lda runcode-1,x
+	sta RUN-1,x
+	dex
+	bne @1
+
+	; end of program = start of variables
+	lda ptr
+	sta varlo+1
+	lda ptr+1
+	sta varhi+1
+
+	; set the line links, as LOAD does
+	lda #<BASICSTART
+	sta ptr
+	lda #>BASICSTART
+	sta ptr+1
+link	ldy #1
+	lda (ptr),y
+	beq linked		; end of program
+	ldy #4
+@2	iny
+	beq linked		; no valid line
+	lda (ptr),y
+	bne @2
+	iny
+	tya
+	clc
+	adc ptr
+	tax
+	ldy #0
+	sta (ptr),y
+	lda ptr+1
+	adc #0
+	iny
+	sta (ptr),y
+	stx ptr
+	sta ptr+1
+	bra link
+linked
+	; addresses for this ROM
+	lda opt0
+	and #OPT0_SEL
+	tax
+	ldy btabs-1,x
+	ldx #0
+@3	lda btab,y
+	phx
+	pha
+	lda btargets,x
+	tax
+	pla
+	sta RUN,x
+	plx
+	iny
+	inx
+	cpx #btargets_end - btargets
+	bcc @3
+	lda btab,y
+	sta skiplen
+	; same addresses to change the ROM
+	ldx #1
+@4	lda memtest+1,x
+	sta savemem+1,x
+	sta setmem+1,x
+	lda hook+1,x
+	sta savehook+1,x
+	sta sethook+1,x
+	dex
+	bpl @4
+
+	lda conf_mctrl
+	sta protect+1
+	lda #0
+	sta MCTRL		; ROM writable
+	ldx #MEMLEN-1
+savemem	lda $ffff,x
+	sta orgmem,x
+	lda skip,x
+setmem	sta $ffff,x
+	dex
+	bpl savemem
+	ldx #2
+savehook lda $ffff,x
+	sta orghook,x
+	lda jmprun,x
+sethook	sta $ffff,x
+	dex
+	bpl savehook
+	lda conf_mctrl
+	sta MCTRL
+
+	jmp ($fffc)
+
+skip	lda #0			; replaces the memory test
+	ldy #$80
+	.byt $d0		; bne
+skiplen	.byt 0
+jmprun	jmp RUN
+
+	; where the addresses below go to in "run"
+btargets .byt memtest+1-RUN, memtest+2-RUN, hook+1-RUN, hook+2-RUN
+	.byt varlo+3-RUN, varhi+3-RUN
+	.byt keycnt+1-RUN, keycnt+2-RUN, clr+1-RUN, clr+2-RUN, newstt+1-RUN, newstt+2-RUN
+	.byt alcur+1-RUN, allen+1-RUN, aladr+1-RUN, aladrh+1-RUN
+btargets_end
+
+btabs	.byt btab1-btab, btab2-btab, btab4-btab
+	; memory test, end of cold start, start of variables (zeropage),
+	; number of keys in the buffer, CLR, execute next statement,
+	; unit number, length and address of the file name (zeropage), length of memory test
+btab
+btab1	.word $e116, $e16e: .byt $7c,$7d: .word $020d, $c567, $c6b5: .byt $f1,$ee,$f9,$fa: .byt $e135-$e116-MEMLEN
+btab2	.word $e15d, $e1b1: .byt $2a,$2b: .word $009e, $c572, $c6c4: .byt $d4,$d1,$da,$db: .byt $e178-$e15d-MEMLEN
+btab4	.word $d3f5, $d445: .byt $2a,$2b: .word $009e, $b5e9, $b74a: .byt $d4,$d1,$da,$db: .byt $d41b-$d3f5-MEMLEN
+	.)
+
+	; ---------------------------------------------------------
+	; Copied to the stack page by "basic", and called at the end of the cold start.
+	; Below is where the ROM converts numbers, above is the stack
+RUN	=$0140
+MEMLEN	=6			; length of "skip"
+
+runcode	.(
+	*=RUN
+	sei
+	stz MCTRL		; restore the ROM
+	ldx #MEMLEN-1
+rest1	lda orgmem,x
+&memtest sta $ffff,x
+	dex
+	bpl rest1
+	ldx #2
+rest2	lda orghook,x
+&hook	sta $ffff,x
+	dex
+	bpl rest2
+&protect lda #0
+	sta MCTRL
+	cli
+
+&varlo	lda #0
+	sta $ff			; start of variables
+&varhi	lda #0
+	sta $ff
+&keycnt	stz !$ffff		; no wedge
+&clr	jsr $ffff		; also sets the text pointer to the start
+	; as after LOAD, so that the program can load files from the same place
+&alunit	lda #0
+&alcur	sta $ff
+&alnlen	lda #0
+&allen	sta $ff
+	lda #<alname
+&aladr	sta $ff
+	lda #>alname
+&aladrh	sta $ff
+	lda #13			; as before READY
+	jsr CHROUT
+&newstt	jmp $ffff
+
+&orgmem	.dsb MEMLEN,0
+&orghook .byt 0,0,0
+&alname	.dsb 10,0		; "0:AUTOLOAD"
+	.)
+runlen	=*-RUN
+	*=runcode+runlen
+	.assert RUN + runlen < $01c1, "code to start BASIC too long for the stack page"
+	.assert * < tmoflag+1, "code to start BASIC is overwritten by the program"
+
+	; ---------------------------------------------------------
+	; Open the file. Not needed anymore when the program is loaded
+
+	.dsb $0400 - *, $ff
+
+start	sei
+	cld
+	ldx #$ff
+	txs
+
+	; copy the second part
+	ldx #part2len
+@1	lda part2-1,x
+	sta PART2-1,x
+	dex
+	bne @1
+
+	; IEEE routines for the ROM
+	lda opt0
+	and #OPT0_SEL
+	dec
+	beq basic1
+	ldy #tab2 - tabs
+	dec
+	beq settab
+	ldy #tab4 - tabs
+	bra settab
+basic1	lda #<status1
+	sta getst+1
+	lda #>status1
+	sta getst+2
+	ldy #tab1 - tabs
+settab	ldx #0
+tabl	lda tabs,y
+	sta jtalk+1,x
+	iny
+	lda tabs,y
+	sta jtalk+2,x
+	iny
+	inx
+	inx
+	inx
+	cpx #jtab_end - jtalk
+	bcc tabl
+
+	lda conf_al_unit
+	sta unit+1
+	sta runcode + alunit+1-RUN
+
+	; I/O init, same as the ROMs do
+	lda #$7f
+	sta VIA+14		; no VIA interrupts
+	lda #$0f
+	sta PIA1
+	asl
+	sta VIA
+	sta VIA+2
+	ldx #$ff
+	stx PIA2+2
+	stx VIA+5
+	lda #$3c
+	sta PIA1+1
+	sta PIA1+3		; other than the ROMs: no VDRIVE interrupt
+	sta PIA2+1
+	sta PIA2+3
+	lda #$0c
+	sta VIA+12
+
+	stx stopkey
+	stz status
+	stz status1
+	stz ieeebuf
+	stz ieeebuf1
+	stz tmoflag
+	stz sdflags
+
+	; --------------------------
+	; open the file
+	jsr setdev
+	jsr jlisten
+	jsr getst
+	bne failed		; device not present
+	lda #SA_OPEN
+	jsr jsecond
+
+	; drive number
+	lda conf_al_drive
+	cmp #10
+	bcs nodrive
+	ora #"0"
+	jsr sendname
+	lda #":"
+	jsr sendname
+nodrive
+	ldy conf_al_file
+	ldx nametab,y
+namel	lda names,x
+	beq named
+	jsr sendname
+	inx
+	bra namel
+named	jsr junlisten
+	jsr getst
+	bne failed
+
+	; --------------------------
+	; get the load address
+	jsr setdev
+	jsr jtalk
+	lda #SA_DATA
+	jsr jtksa
+	jsr jacptr
+	sta ptr
+	sta startaddr+1
+	jsr getst		; no file, or it only has a single byte
+	bne notfound
+	jsr jacptr
+	sta ptr+1
+	sta startaddr+2
+	cmp #>AUTOLOAD_ADDR	; would overwrite the stack
+	bcc notfound
+	jsr getst
+	bne notfound
+
+	; BASIC program?
+	lda ptr
+	cmp #<BASICSTART
+	bne nobasic
+	lda ptr+1
+	cmp #>BASICSTART
+	bne nobasic
+	lda #<basic
+	sta startaddr+1
+	lda #>basic
+	sta startaddr+2
+nobasic	jmp load
+
+notfound
+	jsr close
+failed	jmp fail
+
+	; send a character of the file name, and keep it for BASIC programs
+sendname phx
+	ldx runcode + alnlen+1-RUN
+	sta runcode + alname-RUN,x
+	inc runcode + alnlen+1-RUN
+	jsr jciout
+	plx
+	rts
+
+names	.asc "AUTOLOAD",0
+name1	.asc "*",0
+name2	.asc "LOADER",0
+	; in the order of AL_FILE_*
+nametab	.byt 0, name1-names, name2-names
+
+	; ---------------------------------------------------------
+	; second part, runs in the stack page
+PART2	=$0100
+STACKMIN =48		; bytes to keep for the stack
+
+part2
+	*=PART2
+
+	; addresses are set above
+jtalk	jmp $ffff
+jtksa	jmp $ffff
+jacptr	jmp $ffff
+juntalk	jmp $ffff
+jlisten	jmp $ffff
+jsecond	jmp $ffff
+jciout	jmp $ffff
+junlisten jmp $ffff
+jtab_end
+
+	; needed before each talk/listen, as BASIC1 overwrites it
+setdev	.(
+&unit	lda #8
+	sta curdev
+	sta curdev1
+	rts
+	.)
+
+getst	lda !status		; address is changed for BASIC 1
+	rts
+
+	; --------------------------
+	; load loop
+	; A drive may need longer than the timeout to get the next block. So, as in the
+	; ROM, try again, but not forever (about 16s)
+load	.(
+next	ldx #0			; number of tries
+again	phx
+	jsr jacptr
+	plx
+	tay			; data byte
+	jsr getst
+	beq store
+	bmi loaderr
+	and #ST_TIMEOUT
+	beq store		; EOI
+	stz status
+	stz status1
+	dex
+	bne again
+loaderr	jsr close
+	bra fail
+
+store	; $03fc-$03ff has flags for the IEEE routines, so set these at the end
+	lda ptr+1
+	cmp #>tmoflag
+	bne direct
+	ldx ptr
+	cpx #<tmoflag
+	bcc direct
+	tya
+	sta hold-(tmoflag & $ff),x
+	bra stored
+direct	tya
+	sta (ptr)
+stored	inc ptr
+	bne @1
+	inc ptr+1
+	beq loaderr		; behind the end of the memory
+@1	jsr getst
+	beq next		; no EOI yet
+
+	jsr close
+	ldx #3
+@2	lda hold,x
+	sta tmoflag,x
+	dex
+	bpl @2
+	txs			; XR=$ff
+&startaddr
+	jmp $ffff
+
+hold	.byt 0,0,0,0
+	.)
+
+	; --------------------------
+close	.(
+	jsr juntalk
+	jsr setdev
+	jsr jlisten
+	lda #SA_CLOSE
+	jsr jsecond
+	jmp junlisten
+	.)
+
+	; --------------------------
+	; show the message for about 2s, then start BASIC
+fail	.(
+	ldx #msglen
+@1	lda msg-1,x
+	and #$bf		; to PET screencode
+	sta SCREEN-1,x
+	dex
+	bne @1
+	ldx #100
+@2	lda PIA1+2		; clear the VDRIVE flag
+@3	bit PIA1+3
+	bpl @3
+	dex
+	bne @2
+	jmp ($fffc)
+
+msg	.asc "AUTOLOAD ERROR"
+msglen	=*-msg
+	.)
+
+part2len =*-PART2
+	.assert part2len < 257-STACKMIN, "autoload code too long for the stack page"
+	*=part2+part2len
+
+	.dsb AUTOLOAD_ADDR + FLASH_AUTOLOAD_L - *, $ff
