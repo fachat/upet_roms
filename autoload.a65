@@ -16,6 +16,8 @@
 ;	  zeropage nor the interrupt vectors ($90-$95) are set
 ; A BASIC program finds the unit number and the file name (incl. the drive number) in the variables
 ; of the ROM, as after LOAD, so it can load more files from the same place.
+; If enabled, "CD:/" (or e.g. "CD4:/" with a drive number) is sent before, as the drive may still be
+; in the subdirectory of a game.
 ; If it cannot be loaded, a message is shown, and then BASIC is started.
 ;
 ; Memory usage:
@@ -67,6 +69,7 @@ ST_EOI	=%01000000
 
 SA_OPEN	=$f0
 SA_DATA	=$60
+SA_CMD	=$6f		; command channel
 SA_CLOSE =$e0
 
 	*=AUTOLOAD_ADDR
@@ -343,6 +346,37 @@ tabl	lda tabs,y
 	stz tmoflag
 	stz sdflags
 
+	; --------------------------
+	; change to the root directory. If the drive does not have directories it only
+	; sets its error channel, which is reset by opening the file
+	lda conf_al
+	cmp #AL_START_CD
+	bne nocd
+	jsr setdev
+	jsr jlisten
+	jsr getst
+	bne cdfail		; device not present
+	lda #SA_CMD
+	jsr jsecond
+	lda #"C"
+	jsr jciout
+	lda #"D"
+	jsr jciout
+	lda conf_al_drive
+	cmp #AL_DRIVE_NONE
+	bcs cdnodrv
+	ora #"0"
+	jsr jciout
+cdnodrv	lda #":"
+	jsr jciout
+	lda #"/"
+	jsr jciout
+	jsr junlisten
+	stz status
+	stz status1
+	bra nocd
+cdfail	jmp fail
+nocd
 	; --------------------------
 	; open the file
 	jsr setdev

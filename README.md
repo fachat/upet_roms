@@ -43,6 +43,8 @@ Then follow the various ROM images.
 
 	Boot Image
 
+        +----+ $2c800
+        |    |         BASIC 1 and 2 boot code (rom12, 2k)
         +----+ $2c000
         |    |         autoload code (2k)
         +----+ $2b800
@@ -178,6 +180,12 @@ to $af00-$afff, and uses the video RAM at $090000-$097fff for the graphics. The 
 Start the BASIC extension with SYS 40960. See the manual (`docs/hsg-manual-english.pdf` in the FPGA repository) for the commands.
 Use a 50 Hz video mode. At 60 Hz the first and last lines are not visible.
 
+### HAL PCG-6500
+
+The option HAL PCG in the settings menu enables the emulation of the HAL PCG-6500 programmable character generator, which programs
+use through the user port. It is available for all boot options, when the FPGA has the emulation. It changes the copy
+of the character ROM at $082000 in the video RAM, that is made by the boot code.
+
 ### Autoload
 
 Pressing `L` in the boot menu, or `A` in the settings menu (where `L` loads the settings), sets up one of the boot options, but then loads and starts a program from disk instead of starting BASIC.
@@ -187,6 +195,7 @@ selects the next value, cursor left the previous one. As the other settings, the
 - AUTO CONFIG: the boot option to set up: 1, 2, 4, 6, or 8, or the same with SHIFT. Default is 8.
 - AUTO UNIT: unit number to load from, 8-30. Default is 8. Which drive this is depends on the settings SD-CARD, SD UNIT, SER IEC and UNIT +16 of the selected boot option, exactly as for LOAD in BASIC. BASIC 1 and 2 only have the IEEE488 bus.
 - AUTO DRIVE: drive number 0-9, or NONE to not send a drive number. Default is NONE.
+- AUTO CD:/: send the command `CD:/` to the drive first, to leave the subdirectory of e.g. the last game. With AUTO DRIVE set it is sent as e.g. `CD4:/`. Errors are ignored, so it can also be used with drives that do not have directories. Default is off.
 - AUTO FILE: file name to load, `AUTOLOAD`, `*` or `LOADER`. Default is `AUTOLOAD`.
 
 The program is loaded to the address in its first two bytes.
@@ -197,7 +206,7 @@ The unit number and the file name (with the drive number, if there is one) are s
 more files from the same place. With BASIC 2 and 4 these are $d4 (unit), $d1 (length of the name) and $da/$db (its address), with BASIC 1 $f1, $ee and $f9/$fa.
 
 All other programs are machine code, and started with a jump to the load address, which must be $0200 or above.
-The ROMs are loaded, and speed, video mode, memory map and HSG card are set up, but the init code of the ROMs is not called:
+The ROMs are loaded, and speed, video mode, memory map, HSG card and HAL PCG-6500 are set up, but the init code of the ROMs is not called:
 
 - the CPU is in 6502 emulation mode, interrupts are disabled, and the stack is empty
 - the I/O chips are initialized, but their interrupts are disabled
@@ -233,6 +242,9 @@ When the different ROM versions are used, the memory map is installed as follows
         |    |
          ...           free
         |    |
+        +----+ $084000
+        |    |         copy of the character ROM, modified by
+        |    |         the HAL PCG-6500 emulation
         +----+ $082000
         |    |         character ROM
         |    |         (two sets, 8k total, as 16 byte/char)
@@ -298,6 +310,9 @@ With BASIC 4 there are multiple options that need to be considered:
         |    |
          ...           free
         |    |
+        +----+ $084000
+        |    |         copy of the character ROM, modified by
+        |    |         the HAL PCG-6500 emulation
         +----+ $082000
         |    |         character ROM
         |    |         (two sets, 8k total, as 16 byte/char)

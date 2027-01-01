@@ -1,4 +1,3 @@
-
 BASE=$(shell git remote -v | cut -f 2- | sed -e "s%fachat/.*%fachat%g" | uniq )
 
 all: spiimg loadrom.bin loadrom 
@@ -67,7 +66,7 @@ spiimg: zero boot chargen_pet16 chargen_pet1_16 iplldr \
 	$(EDITROMS) $(ORIGROMS) $(ROMDIR)/kernal4c \
 	$(ROMDIR)/edit80_grfkb_ext_chk.bin $(ROMDIR)/edit80_chk.bin \
 	usbcode dos.bin fieccode cbm-burnin-tests/pet_burnin_rom \
-	ioext-core.bin smon.bin rom4 autoload
+	ioext-core.bin smon.bin rom4 autoload rom12
 	# ROM images
 	cat iplldr					> $@	# 256b   : IPL loader
 	cat boot					>> $@	# 8k-256 : boot code
@@ -115,6 +114,8 @@ spiimg: zero boot chargen_pet16 chargen_pet1_16 iplldr \
 	cat $(ROMDIR)/hsg				>> $@	# 4k
 	#### autoload
 	cat autoload					>> $@	# 2k
+	#### BASIC1/2 boot overlay
+	cat rom12					>> $@	# 2k
 
 
 zero: 
@@ -149,6 +150,9 @@ rom4: rom4.a65 patch4.a65 boot_start.a65 boot_ser4.a65 $(wildcard *.i65) \
 		upet_supermon816/tsrinst4.a65 upet_supermon816/tsrcomp4.a65 \
 		$(wildcard upet_ioext/*.a65 upet_ioext/*.i65) | upet_ioext
 	xa -E -w -XCA65 -XMASM -Iupet_ioext -Iusb65/platforms/upet -k -P $@.lst -o $@ $<
+
+rom12: rom12.a65 boot_rom1.a65 boot_rom2.a65 boot_start.a65 boot_opts.i65 flash.i65
+	xa -w -XCA65 -XMASM -k -P $@.lst -o $@ $<
 
 autoload: autoload.a65 boot_start.a65 boot_opts.i65 flash.i65
 	xa -w -XCA65 -XMASM -k -P $@.lst -o $@ $<
@@ -343,7 +347,7 @@ ${TOOLS}: % : %.c
 
 clean:
 	rm -f romtest01 romtest01a romtest02 romtest02a zero chargen_pet16 char8to16 charPet2Invers
-	rm -f chargen_pet1_16 kernal4c rom4 autoload
+	rm -f chargen_pet1_16 kernal4c rom4 autoload rom12
 	rm -f iplldr edit80_chk.bin edit80_grfkb_ext_chk.bin 
 	rm -f romcheck loadrom loadrom.bin boot 
 	rm -f usbcode 
@@ -363,5 +367,3 @@ rebuildclean: clean
 # also the original ROMs, i.e. they are downloaded again
 distclean: rebuildclean
 	rm -f $(ORIGROMS) $(ROMDIR)/chargen_pet $(ROMDIR)/chargen_pet1
-
-

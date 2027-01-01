@@ -64,6 +64,8 @@ OPT2_SCRCOL	=8
 OPT2_SCRCOL_I	=12
 OPT2_HSG	=4
 OPT2_HSG_I	=13
+OPT2_HAL	=2
+OPT2_HAL_I	=14
 
 ; HSG card in optu
 OPTU_HSG	=%00001100
@@ -76,6 +78,8 @@ OPT_AL_I	=16	; autoload: boot option
 OPT_ALUNIT_I	=17	; unit
 OPT_ALDRIVE_I	=18	; drive
 OPT_ALFILE_I	=19	; file name
+			; 20 is used by the check value, see al_vals
+OPT_ALCD_I	=21	; change to the root directory before
 
 OPT_SPACER_I	=127	; not an option, only an empty line in the settings menu
 
@@ -83,6 +87,10 @@ AL_DRIVE_NONE	=10	; no drive number
 AL_FILE_NAME	=0	; load "AUTOLOAD"
 AL_FILE_FIRST	=1	; load "*"
 AL_FILE_LOADER	=2	; load "LOADER"
+
+; values for conf_al
+AL_START	=1	; start autoload
+AL_START_CD	=2	; same, but send "CD:/" before
 
 OPT_MAX_X_I	=12
 

@@ -168,7 +168,7 @@ white	lda #15*16
 	lda #REGBANK_EXT
 	sta REGBANK
 	lda #EXTCTRL_HSG
-	sta EXTCTRL
+	tsb EXTCTRL		; keep the HAL PCG-6500
 	lda #REGBANK_UPET
 	sta REGBANK
 	bra nohsg

@@ -21,6 +21,9 @@ RUNADDR	=$9000
 #include "boot_opts.i65"
 
 VBANK	=$080000
+			; 2nd copy of the character ROM. The HAL PCG-6500 emulation
+			; in Viccy modifies it in place
+VBANK_PCG =VBANK+$2000
 
 SPICTRL	=$e808
 SPIDATA	=$e809
@@ -94,21 +97,8 @@ jmpboot
 	; copy over charrom to RAM
 	; $2000-$3fff in flash img
 
-	.(
-	lda #$c0
 	ldx #FLASH_CHARGEN
-	ldy #FLASH_CHARGEN_L
-	jsr loadfromflash_xl
-
-	; now copy from bank 0 to target location
-	ldx #0
-copy
-	lda $c000,x	; location in test ROM bank
-	sta VBANK,x	; location in RAM - uppermost RAM bank
-	inx
-	cpx #$2000
-	bne copy
-	.)
+	jsr load_chargen_xl
 
 	;----------------------------------------------------
 
@@ -200,29 +190,39 @@ foundopt
        ; bit 3   - USB kbd support (only BASIC4, only w/ option from USB)    
        ; bit 1/0 - model (01=basic1, 10=basic2, 11=basic4)                   
 
+	; enable the HAL PCG-6500. The HSG card is enabled in rom4.a65
+	lda opt2
+	and #OPT2_HAL
+	beq hal_set
+	lda #REGBANK_EXT
+	sta REGBANK
+	lda #EXTCTRL_HAL
+	sta EXTCTRL
+	lda #REGBANK_UPET
+	sta REGBANK
+hal_set
 	;----------------------------------------------------
 	; 1= Basic1, 2=Basic2, 3=Basic4
 	lda opt0	
 	and #OPT0_SEL	; ROM version
+	cmp #3
+	beq basic4
 
 	cmp #1
 	bne not_b1	
+	; BASIC 1 has its own character ROM. Load it here, as the overlay
+	; overwrites this code
+	.assert FLASH_CHARGEN1_L == FLASH_CHARGEN_L, "character ROM length"
+	ldx #FLASH_CHARGEN1
+	jsr load_chargen_xl
+not_b1
+	; BASIC 1 and 2
+	ldx #FLASH_ROM12
+	ldy #FLASH_ROM12_L
+	jmp loadoverlay_xl
 
-	jmp setup_basic1_xl
-
-	;------------------------
-not_b1	cmp #2
-	bne not_b2
-
-	jmp setup_basic2_xl
-	
 	;----------------------------------------------------
-not_b2	; only basic 4 left
-	;----------------------------------------------------
-
-	;jmp setup_basic2_xl
-	;jmp setup_basic4_xl
-	
+basic4
 	; load rom4 overlay as the BASIC4 boot code itself
 	; is too big to be included in the main (boot menu)
 	; image.
@@ -233,6 +233,26 @@ not_b2	; only basic 4 left
 
 
 	.xl
+
+	; ----------------------------
+	; load a character ROM from flash to video RAM, and make the 2nd copy
+	; XR = start in flash (bits 23-8)
+load_chargen_xl .(
+	lda #$c0
+	ldy #FLASH_CHARGEN_L
+	jsr loadfromflash_xl
+
+	; now copy from bank 0 to target location
+	ldx #0
+copy
+	lda $c000,x	; location in test ROM bank
+	sta VBANK,x	; location in video RAM
+	sta VBANK_PCG,x
+	inx
+	cpx #FLASH_CHARGEN_L
+	bne copy
+	rts
+	.)
 
 	; ----------------------------
 	; HW debug
@@ -383,11 +403,8 @@ fpga	lda #0
 #include "boot_sdcard.a65"
 #include "boot_fiec.a65"
 
-	;.asc "BOOTROMS1TO4"
-
-#include "boot_rom1.a65"
-#include "boot_rom2.a65"
-;#include "boot_rom4.a65"
+	; the boot code for the different BASIC versions is in
+	; the overlays rom12.a65 and rom4.a65
 
 	; this is 4k+6p byte max
 	; 1st 256 byte is ipl

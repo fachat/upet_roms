@@ -1,0 +1,29 @@
+;
+; Boot code for BASIC 1 and BASIC 2
+;
+; This is loaded as overlay from boot.a65, over the code of the boot menu, like
+; rom4.a65 for BASIC 4. It is called in native mode with 8 bit AC and 16 bit XR/YR
+
+	.(
+	*=$9000
+#define	OVERLAY
+#include "boot_start.a65"
+#include "boot_opts.i65"
+#include "flash.i65"
+
+START	=*
+
+	.xl
+	.as
+
+	lda opt0
+	and #OPT0_SEL	; ROM version
+	cmp #1
+	beq setup_basic1_xl
+	jmp setup_basic2_xl
+
+#include "boot_rom1.a65"
+#include "boot_rom2.a65"
+
+	.dsb FLASH_ROM12_L-(*-START),$ff
+	.)

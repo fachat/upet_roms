@@ -27,6 +27,7 @@
 ;	bit 4: enable USB support (mouse/kbd)
 ;	bit 3: default screen col (placeholder)
 ;	bit 2: HSG card (placeholder)
+;	bit 1: HAL PCG-6500
 ; optu bits are:
 ;	bits 7+6: speed indicator
 ;	bits 5+4: default screen col
@@ -97,6 +98,12 @@ via_ok
 	ldy #255-OPT2_HSG
 	jsr clrmask2
 gdp_ok
+	lda conf_detect2
+	and #DETECT2_HAL
+	bne hal_ok
+	ldy #255-OPT2_HAL
+	jsr clrmask2
+hal_ok
 	rts
 	.)
 
@@ -199,7 +206,7 @@ load_from_eeprom_xs .(
 ;sta $8028,y
 
 	iny
-	cpy #opts_vals_end-opts_vals	; 3 sets of 12 bytes of options, +1 byte checksum, +2 bytes video mode, +5 bytes autoload
+	cpy #opts_vals_end-opts_vals	; 3 sets of 12 bytes of options, +1 byte checksum, +2 bytes video mode, +6 bytes autoload
 	bcc @1
 
 :	bit SPICTRL:bmi :-
@@ -225,6 +232,12 @@ novideo
 	beq al_ok
 	jsr al_default_xs
 al_ok
+	; not in the check value, so that older settings are still valid
+	lda al_cd
+	cmp #2
+	bcc cd_ok
+	stz al_cd
+cd_ok
 	jsr do_checksum_xs
 	cmp checksum
 	bne mismatch
@@ -282,7 +295,7 @@ byteloop
 	sta SPIDATA
 	inx
 
-	cpx #opts_vals_end - opts_vals	; 3*12+1+2+5
+	cpx #opts_vals_end - opts_vals	; 3*12+1+2+6
 	bcs done
 
 	txa
@@ -361,6 +374,7 @@ load_from_rom_xs .(
 	.)
 
 al_default_xs .(
+	stz al_cd
 	ldy #AL_NUM-1
 @1	lda al_vals_dflt,y
 	sta al_vals,y
@@ -468,6 +482,8 @@ menu	.byt OPT1_SPEED_I
 	.asc "SCREEN COL",0
 	.byt OPT2_HSG_I
 	.asc "HSG CARD",0
+	.byt OPT2_HAL_I
+	.asc "HAL PCG",0
 	.byt OPT_SPACER_I,0
 	; autoload, see showal
 	.byt OPT_AL_I
@@ -476,6 +492,8 @@ menu	.byt OPT1_SPEED_I
 	.asc "AUTO UNIT",0
 	.byt OPT_ALDRIVE_I
 	.asc "AUTO DRIVE",0
+	.byt OPT_ALCD_I
+	.asc "AUTO CD:/",0
 	.byt OPT_ALFILE_I
 	.asc "AUTO FILE",0
 	.byt $ff		; end of menu
@@ -763,6 +781,7 @@ show	ldy #1
 	beq unit
 	cpx #OPT_ALFILE_I
 	beq file
+	bcs cd
 
 	; drive
 	ldx #t_none-texts
@@ -772,6 +791,9 @@ digit	ora #"0"
 putc	sta (pos),y
 	iny
 	rts
+
+cd	tax			; set Z
+	jmp showopt
 
 file	ldx #t_name-texts
 	.assert AL_FILE_FIRST == 1, "compare"
@@ -1200,8 +1222,8 @@ set	sta al_vals-OPT_AL_I,y
 	jsr showal
 	jmp endo
 
-al_min	.byt 0, 8, 0, 0
-al_max	.byt 9, 30, AL_DRIVE_NONE, AL_FILE_LOADER
+al_min	.byt 0, 8, 0, 0, 0, 0	; the 5th is not used
+al_max	.byt 9, 30, AL_DRIVE_NONE, AL_FILE_LOADER, 0, 1
 	.)
 
 	.)
@@ -1306,7 +1328,9 @@ noser   sec
 	sta conf_al_drive
 	lda al_file
 	sta conf_al_file
-	lda #1
+	.assert AL_START_CD == AL_START + 1, "al_cd is 0 or 1"
+	lda al_cd
+	inc
 	sta conf_al
 	; 0-4 is normal, 5-9 is shifted
 	lda al_opt
@@ -1379,19 +1403,19 @@ pow2	.byt %10000000
 	.byt %00000000		; X
 
 &opts_mask2
-	.byt %00001000		; 1
-	.byt %00001000		; 2
-	.byt %11011100		; 4
-	.byt %11011100		; 6
-	.byt %11011100		; 8
+	.byt %00001010		; 1
+	.byt %00001010		; 2
+	.byt %11011110		; 4
+	.byt %11011110		; 6
+	.byt %11011110		; 8
 
 	.byt %00000000		; 9
 
-	.byt %00001000		; 1
-	.byt %00001000		; 2
-	.byt %11011100		; 4
-	.byt %11011100		; 6
-	.byt %11011100		; 8
+	.byt %00001010		; 1
+	.byt %00001010		; 2
+	.byt %11011110		; 4
+	.byt %11011110		; 6
+	.byt %11011110		; 8
 
 	.byt %00000000		; X
 
@@ -1480,6 +1504,8 @@ al_unit	.byt 0		; 8-30
 al_drive .byt 0		; 0-9, or AL_DRIVE_NONE
 al_file	.byt 0		; AL_FILE_*
 al_chk	.byt 0		; see al_checksum_xs
+al_cd	.byt 0		; 1= send "CD:/" before. Not in al_chk
+	.assert al_cd - al_vals == OPT_ALCD_I - OPT_AL_I, "order of autoload options"
 opts_vals_end
 
 

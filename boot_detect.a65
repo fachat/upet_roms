@@ -204,7 +204,8 @@ sl      sta VICCY
 	.)
 
 ; ---------------------
-	; drawing engine (EF936x) in Viccy, and the HSG card emulation
+	; hardware extensions: drawing engine (EF936x) in Viccy with the HSG card emulation,
+	; and the HAL PCG-6500 emulation
 
 	.(
 	; Without it, the register bank cannot be selected.
@@ -215,10 +216,18 @@ sl      sta VICCY
 	sta REGBANK
 	eor REGBANK
 	bne nogdp
-	sta EXTCTRL	; AC=0: HSG card off, in case of a warm start
 
 	lda #DETECT2_GDP
 	jsr add_detect2
+
+	; older FPGA versions do not have the HAL PCG-6500, then the bit cannot be set
+	lda #EXTCTRL_HAL
+	sta EXTCTRL
+	and EXTCTRL
+	beq nohal
+	lda #DETECT2_HAL
+	jsr add_detect2
+nohal	stz EXTCTRL	; all off, also in case of a warm start
 
 nogdp	lda #REGBANK_UPET
 	sta REGBANK

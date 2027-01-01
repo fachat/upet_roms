@@ -1,22 +1,6 @@
 
 setup_basic1_xl	.(
-	; -----------------------
-	; copy over BASIC 1 charrom to RAM
-	; $14000-$15fff in flash img
-	
-	lda #$c0
-	ldx #FLASH_CHARGEN1
-	ldy #FLASH_CHARGEN1_L
-	jsr loadfromflash_xl
-
-	; now copy from bank 0 to target location
-	ldx #0
-copy
-	lda $c000,x	; location in test ROM bank
-	sta VBANK,x	; location in RAM - uppermost RAM bank
-	inx
-	cpx #$2000
-	bne copy
+	; the character ROM is already loaded in boot.a65
 
 	;------------------------
 	; BASIC 1

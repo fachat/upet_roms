@@ -31,6 +31,7 @@ REGBANK_EXT	=$fc	; hardware extensions
 ; in REGBANK_EXT
 EXTCTRL		=$e801
 EXTCTRL_HSG	=%00000001	; map the registers of the HSG card to $af00-$afff
+EXTCTRL_HAL	=%00000010	; HAL PCG-6500 programmable character generator
 
 R8296		=$fff0
 
@@ -98,7 +99,7 @@ conf_cpld		=optu+1
 conf_vctrl		=conf_cpld+1
 	; more hardware DETECT2_* bits
 conf_detect2		=conf_vctrl+1
-	; autoload (see autoload.a65): 0= off, unit, drive (10= none), file name (see AL_FILE)
+	; autoload (see autoload.a65): 0= off or AL_START*, unit, drive (10= none), file name (see AL_FILE)
 conf_al			=conf_detect2+1
 conf_al_unit		=conf_al+1
 conf_al_drive		=conf_al_unit+1
