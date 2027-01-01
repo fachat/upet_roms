@@ -89,6 +89,10 @@ nodev	sty UART+UART_MCR	; restore potential PIA register
 	lda #%01111111
 	sta VIA1+VIA_IER
 
+	; mute the PET speaker: disable the shift register, which may still drive CB2.
+	; With the PCR value below, CB2 is an input then
+	stz VIA1+VIA_ACR
+
 	; uppercase characters
 	lda #12
 	sta VIA1+VIA_PCR
