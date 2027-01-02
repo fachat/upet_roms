@@ -238,6 +238,37 @@ nogdp	lda #REGBANK_UPET
 nodev
 	.)
 	; ---------------------
+	; board identification, see "Hardware detection" in the FPGA README:
+	; select bank $e8 (open bus) and check for $e8, then bank $00 and check
+	; FORMAT = $e2 and HWID_H = $af. Not on the CPLD, where $e800 is the
+	; video control; older FPGA builds fail the checks. Then the ID stays 0
+	.(
+	stz conf_hwid
+	stz conf_hwver
+	bit conf_cpld
+	bmi nodev
+	lda #REGBANK_OPEN
+	sta REGBANK
+	lda ID_FORMAT
+	cmp #REGBANK_OPEN
+	bne noid
+	lda #REGBANK_ID
+	sta REGBANK
+	lda ID_FORMAT
+	cmp #$e2
+	bne noid
+	lda ID_HWID_H
+	cmp #$af
+	bne noid
+	lda ID_HWID_L
+	sta conf_hwid
+	lda ID_HW_MAJOR
+	sta conf_hwver
+noid	lda #REGBANK_UPET
+	sta REGBANK
+nodev
+	.)
+	; ---------------------
 
 	rts
 

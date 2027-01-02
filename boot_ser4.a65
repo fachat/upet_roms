@@ -35,6 +35,7 @@ no_serkbd
         sep #$10
         .xs
         jsr BOOT_ENABLE ; start / stop receiving
+        jsr uartb_fix_xs ; not on UART 2 of the Ulti-PET 1.1 / 1.2
         rep #$10
         .xl
         lda #MAP_BAS
@@ -42,6 +43,8 @@ no_serkbd
         plp
         rts
         .)
+
+#include "boot_uartb.a65"
 
 	.xs                                                                         
 

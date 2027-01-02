@@ -28,6 +28,7 @@ DRIVERADDR      =IOEBASE
 	jsr DRIVERADDR	; reset the code
 	sec
 	jsr BOOT_ENABLE	; start receiving
+	jsr uartb_fix_xs
 	rep #$10
 	.xl
 
@@ -56,6 +57,9 @@ DRIVERADDR      =IOEBASE
 	plp
 	rts
 	.)
+
+	.xs
+#include "boot_uartb.a65"
 
 	.xs
 	;-----------------------------
