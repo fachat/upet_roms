@@ -1,0 +1,7 @@
+# generated temporary files, removed with "make clean"
+/build/
+
+# downloaded original ROMs, and the ROMs built from them
+# (but not the editor ROM sources, which are part of this repo)
+/roms/*
+!/roms/*.asm

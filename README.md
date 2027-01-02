@@ -108,6 +108,9 @@ To build the ROM, just run "make".
 This build process for bootimg downloads the necessary ROM images and sub-repos from the internet, builds the boot loader, and combines everything into a single boot image.
 Then burn the resulting file "spiimg" into the lowest bank of the SPI Flash ROM (Address 0)
 
+All temporary files are generated in the "build" folder, and are removed with "make clean".
+The original ROM images are downloaded into the "roms" folder if they are missing there. "make distclean" removes them as well, so that they are downloaded again.
+
 ## Files
 
 The following files are test files, or to build the ROMs:
