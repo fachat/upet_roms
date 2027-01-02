@@ -1,0 +1,28 @@
+;
+; Used by the boot menu (boot_ser.a65) and the BASIC 4 startup (boot_ser4.a65),
+; after BOOT_ENABLE has switched on the receive interrupts of both UARTs.
+; Only for the boot: opening UART 2 later, e.g. from BASIC, enables it again.
+; Needs conf_hwid / conf_hwver (boot_start.a65). Only changes AC.
+
+	.xs
+	; Ulti-PET 1.1 and 1.2: the RX input of the second UART (at UART2) is
+	; open when nothing is connected to it, and picks up noise. Its receive
+	; interrupt then comes back faster than the interrupt routine of the boot
+	; menu can run, and the menu never shows. So switch off its receive
+	; interrupt again, after BOOT_ENABLE switched it on. From the 1.3A it can
+	; be connected to the USB-serial converter, and from the 1.4 it has a
+	; pull-up. Uses the board ID from detect_xs (0 = not known: nothing done)
+&uartb_fix_xs .(
+UARTB_IER	=$e828+1	; UART2, interrupt enable register
+
+	lda conf_hwid
+	and #HWID_FAM_MASK
+	cmp #HWID_FAM_UPET
+	bne done
+	lda conf_hwver
+	cmp #$13
+	bcs done
+	lda #0
+	sta UARTB_IER
+done	rts
+	.)
