@@ -68,11 +68,14 @@ TOOLS=$(BUILD)/romcheck
 spiimgc: rebuildclean
 	$(MAKE) spiimg
 
-spiimg: $(BUILD)/zero $(BUILD)/boot $(BUILD)/chargen_pet16 $(BUILD)/chargen_pet1_16 $(BUILD)/iplldr \
+# all parts of the image, except for the boot code that contains the version
+SPIPARTS=$(BUILD)/zero $(BUILD)/chargen_pet16 $(BUILD)/chargen_pet1_16 $(BUILD)/iplldr \
 	$(EDITROMS) $(ORIGROMS) $(ROMDIR)/kernal4c \
 	$(ROMDIR)/edit80_grfkb_ext_chk.bin $(ROMDIR)/edit80_chk.bin \
 	$(BUILD)/usbcode $(BUILD)/dos.bin $(BUILD)/fieccode cbm-burnin-tests/pet_burnin_rom \
 	$(BUILD)/ioext-core.bin $(BUILD)/smon.bin $(BUILD)/rom4 $(BUILD)/autoload $(BUILD)/rom12
+
+spiimg: $(SPIPARTS) $(BUILD)/boot
 	# ROM images
 	cat $(BUILD)/iplldr					> $@	# 256b   : IPL loader
 	cat $(BUILD)/boot					>> $@	# 8k-256 : boot code
@@ -122,6 +125,8 @@ spiimg: $(BUILD)/zero $(BUILD)/boot $(BUILD)/chargen_pet16 $(BUILD)/chargen_pet1
 	cat $(BUILD)/autoload					>> $@	# 2k
 	#### BASIC1/2 boot overlay
 	cat $(BUILD)/rom12					>> $@	# 2k
+	# versions of everything in the image. Commit it together with the image
+	cp $(BUILD)/spiimg.log spiimg.log
 
 
 $(BUILD)/zero: | $(BUILD)
@@ -148,8 +153,21 @@ USBROM=usb65/platforms/upet
 $(USBROM)/usbrom.i65 $(USBROM)/petrom4_install.a65 $(USBROM)/petrom4_comp.a65: | usb65
 upet_supermon816/tsrinst4.a65 upet_supermon816/tsrcomp4.a65: | upet_supermon816
 
-$(BUILD)/boot: boot.a65 $(wildcard boot_*.a65 *.i65) $(USBROM)/usbrom.i65 | $(BUILD)
-	xa -w -XCA65 -XMASM -Iupet_ioext -Iusb65/platforms/upet -k -P $@.lst -o $@ $<
+BOOTSRC=boot.a65 $(wildcard boot_*.a65 *.i65) $(USBROM)/usbrom.i65
+
+# commits, tags, and if there are changes, for this repo and the sub-repos.
+# Always checked, but the file is only written if something is different
+$(BUILD)/version.state: FORCE | $(REPOS) $(BUILD)
+	./mkversion.sh state $@ $(REPOS)
+
+# the version string with the build date, and the build log.
+# Depends on everything that is in the image, so there is a new build date
+# when the image changes, but nothing is rebuilt otherwise
+$(BUILD)/version.i65: $(SPIPARTS) $(BOOTSRC) $(BUILD)/version.state mkversion.sh
+	./mkversion.sh build $@ $(BUILD)/spiimg.log $(REPOS)
+
+$(BUILD)/boot: $(BOOTSRC) $(BUILD)/version.i65 | $(BUILD)
+	xa -w -XCA65 -XMASM -I$(BUILD) -Iupet_ioext -Iusb65/platforms/upet -k -P $@.lst -o $@ $<
 
 $(BUILD)/rom4: rom4.a65 patch4.a65 boot_start.a65 boot_ser4.a65 $(wildcard *.i65) \
 		$(USBROM)/usbrom.i65 $(USBROM)/petrom4_install.a65 $(USBROM)/petrom4_comp.a65 \

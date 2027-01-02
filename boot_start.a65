@@ -35,6 +35,11 @@ ID_FORMAT	=$e801	; always $e2
 ID_HWID_L	=$e802	; board family (high nibble) and FPGA generation
 ID_HWID_H	=$e803	; always $af
 ID_HW_MAJOR	=$e804	; board version, major / minor nibble
+ID_STR_BANK	=$e80f	; first register bank with the readable ID string
+; in the register banks with the readable ID string
+ID_STR		=$e801	; part of the string, ends with $00 if shorter
+ID_STR_LEN	=14
+ID_STR_NEXT	=$e80f	; register bank with the next part, or $00
 HWID_FAM_MASK	=$f0
 HWID_FAM_UPET	=$20	; Ulti-PET
 ; in REGBANK_EXT
